@@ -4,6 +4,7 @@ import { env } from './config/env.js'
 import { ensureDatabase } from './middleware/ensureDatabase.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import { notFound } from './middleware/notFound.js'
+import authRoutes from './routes/auth.routes.js'
 import expenseRoutes from './routes/expense.routes.js'
 import healthRoutes from './routes/health.routes.js'
 import personRoutes from './routes/person.routes.js'
@@ -40,12 +41,14 @@ app.get('/', (req, res) => {
     success: true,
     message: 'SplitEasy API',
     health: '/api/health',
+    auth: '/api/auth',
     expenses: '/api/expenses',
     people: '/api/people',
   })
 })
 
 app.use('/api/health', healthRoutes)
+app.use('/api/auth', authRoutes)
 app.use('/api/expenses', expenseRoutes)
 app.use('/api/people', personRoutes)
 

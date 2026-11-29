@@ -34,11 +34,16 @@ function parseOrigins(rawOrigins) {
     .filter(Boolean)
 }
 
+const JWT_SECRET_PLACEHOLDER =
+  'replace-with-a-long-random-secret-at-least-32-characters'
+const MIN_JWT_SECRET_LENGTH = 32
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV?.trim() || 'development',
   port: parsePort(process.env.PORT),
   mongoUri: process.env.MONGO_URI?.trim() || '',
   clientOrigins: parseOrigins(process.env.CLIENT_ORIGIN),
+  jwtSecret: process.env.JWT_SECRET?.trim() || '',
 })
 
 /**
@@ -56,6 +61,16 @@ export function validateEnv() {
 
   if (!Number.isInteger(env.port)) {
     problems.push('PORT must be a whole number between 1 and 65535.')
+  }
+
+  if (!env.jwtSecret) {
+    problems.push('JWT_SECRET is missing.')
+  } else if (env.jwtSecret === JWT_SECRET_PLACEHOLDER) {
+    problems.push('JWT_SECRET must be changed from the example placeholder.')
+  } else if (env.jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
+    problems.push(
+      `JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters long.`,
+    )
   }
 
   if (problems.length > 0) {

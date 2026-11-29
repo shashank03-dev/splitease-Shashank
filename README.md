@@ -11,6 +11,8 @@ SplitEasy replaces manual shared-expense arithmetic with a focused workflow. A g
 
 The Week 1 React interface is now fully connected to the Week 2 Express and MongoDB API. People and expenses are loaded with `GET` requests when the app starts, created with `POST`, and deleted with `DELETE`. MongoDB is the source of truth; the browser no longer writes group data to `localStorage`.
 
+Week 3 adds user accounts to the backend: registration and login issue a seven-day JWT, passwords are stored as bcrypt hashes, and `GET /api/auth/me` is protected by reusable JWT middleware. The React app does not use these endpoints yet.
+
 If the API is unavailable, the interface stays mounted and shows an actionable error with a retry action. Loading states are shown while the initial requests are in flight.
 
 ## Problem statement
@@ -25,6 +27,17 @@ Splitting shared costs in a small group is easy to get wrong. People usually tra
 SplitEasy solves those problems with an equal-share model, exact currency arithmetic, visible balances, and a suggested payment plan.
 
 ## Implemented features
+
+### Authentication
+
+- Register with name, email, and password through `POST /api/auth/register`
+- Normalize emails to lowercase and enforce a unique email index
+- Hash passwords with bcryptjs before they reach MongoDB; plain passwords are never stored
+- Log in with `POST /api/auth/login` and verify the password with `bcrypt.compare()`
+- Issue a signed JWT that expires after seven days
+- Protect `GET /api/auth/me` with reusable Bearer-token middleware
+- Return only `_id`, name, email, and timestamps; password hashes are never serialized
+- Reject duplicate emails with `409` and use one generic `401` message for bad login credentials
 
 ### Group management
 
@@ -97,6 +110,7 @@ SplitEasy solves those problems with an equal-share model, exact currency arithm
 | Fonts | Instrument Serif via `@fontsource` |
 | API | Node.js, Express 5 |
 | Database | MongoDB Atlas with Mongoose 9 |
+| Authentication | bcryptjs, jsonwebtoken (HS256, 7-day access tokens) |
 | Backend config | dotenv, CORS |
 | Frontend config | Vite environment variables (`VITE_*` only) |
 | Deployment target | Vercel (Vite preset) for the client; the API is deployed separately |
@@ -192,10 +206,13 @@ Suggested settlement:
 
 This example is covered by the balance unit tests.
 
-## API endpoints used by the frontend
+## API endpoints
 
 | Method | Path | Purpose | Used by |
 | --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Create an account and return a JWT | Postman/manual until frontend auth ships |
+| `POST` | `/api/auth/login` | Verify credentials and return a JWT | Postman/manual until frontend auth ships |
+| `GET` | `/api/auth/me` | Return the authenticated user; requires `Authorization: Bearer <token>` | Postman/manual until frontend auth ships |
 | `GET` | `/api/people` | List people alphabetically | Initial load, refresh after writes |
 | `POST` | `/api/people` | Create a person | Add person form |
 | `DELETE` | `/api/people/:id` | Delete a person and their expenses | Remove person button |
@@ -205,7 +222,11 @@ This example is covered by the balance unit tests.
 | `GET` | `/api/health` | API and database status | Manual/backend checks |
 | `PUT` | `/api/expenses/:id` | Update an expense | Available in the API; no edit UI yet |
 
+Registration accepts `name`, `email`, and `password`. Login accepts `email` and `password`. Both return `data.token` and `data.user`; `GET /api/auth/me` returns `data.user`. The safe user shape is `_id`, `name`, `email`, `createdAt`, and `updatedAt` — never `password`.
+
 `POST /api/expenses` accepts `description`, `amount`, and `paidBy`, plus an optional ISO-8601 `date`. `paidBy` must be the MongoDB id of an existing person. Deleting a person deletes every expense paid by that person before removing the person. This is application-level referential integrity because MongoDB does not enforce foreign keys in this schema.
+
+The people and expense routes are still shared and unauthenticated in this step. Only `/api/auth/me` is protected so far; group ownership and per-user data scoping come later.
 
 ## Project structure
 
@@ -268,15 +289,19 @@ splitease-Shashank/
 │   │   │   ├── db.js
 │   │   │   └── env.js
 │   │   ├── controllers/
+│   │   │   ├── auth.controller.js
 │   │   │   ├── expense.controller.js
 │   │   │   └── person.controller.js
 │   │   ├── middleware/
+│   │   │   ├── auth.middleware.js
 │   │   │   ├── errorHandler.js
 │   │   │   └── notFound.js
 │   │   ├── models/
 │   │   │   ├── expense.model.js
-│   │   │   └── person.model.js
+│   │   │   ├── person.model.js
+│   │   │   └── user.model.js
 │   │   ├── routes/
+│   │   │   ├── auth.routes.js
 │   │   │   ├── expense.routes.js
 │   │   │   ├── health.routes.js
 │   │   │   └── person.routes.js
@@ -284,9 +309,10 @@ splitease-Shashank/
 │   │   │   └── person.service.js
 │   │   ├── utils/
 │   │   │   ├── apiError.js
+│   │   │   ├── jwt.js
 │   │   │   └── objectId.js
 │   │   ├── app.js
-│   │   └── server.js
+│   │   └── start.js
 │   ├── .env.example
 │   ├── package.json
 │   └── package-lock.json
@@ -297,15 +323,15 @@ splitease-Shashank/
 
 The server separates concerns so it can grow without becoming one large file:
 
-- `server.js` validates configuration, connects to MongoDB, then listens.
+- `start.js` validates configuration, connects to MongoDB, then listens.
 - `app.js` builds the Express application and middleware order.
 - `config/` loads server-only environment variables and owns the Mongoose connection.
 - `routes/` maps each URL and method to a controller.
 - `controllers/` validates request input and builds responses.
-- `models/` defines Mongoose schemas and database-level rules.
+- `models/` defines Mongoose schemas and database-level rules, including password hashing.
 - `services/` holds cross-model rules such as validating a payer reference.
-- `middleware/` contains shared 404 and error handling.
-- `utils/` contains small shared helpers such as the API error type.
+- `middleware/` contains shared authentication, 404 and error handling.
+- `utils/` contains small shared helpers such as the API error type and JWT signing.
 
 ## Installation
 
@@ -326,7 +352,12 @@ npm install
 cp .env.example .env
 ```
 
-Open `server/.env` and set `MONGO_URI` to your own MongoDB Atlas connection string. Set `PORT` and `CLIENT_ORIGIN`, then make sure `client/.env.local` points at the same API port:
+Open `server/.env` and set `MONGO_URI` to your own MongoDB Atlas connection string. Set `PORT`, `CLIENT_ORIGIN`, and a unique `JWT_SECRET`, then make sure `client/.env.local` points at the same API port:
+
+```bash
+# Generate a JWT secret once and keep it out of Git.
+openssl rand -hex 48
+```
 
 ```dotenv
 # client/.env.local
@@ -338,9 +369,10 @@ VITE_API_BASE_URL=http://localhost:5000/api
 PORT=5000
 CLIENT_ORIGIN=http://localhost:5173
 MONGO_URI=mongodb+srv://...
+JWT_SECRET=your-generated-secret-at-least-32-characters
 ```
 
-Never commit either `.env` file. Only `VITE_*` values are exposed to the browser; `MONGO_URI` stays in `server/`.
+Never commit either `.env` file. Only `VITE_*` values are exposed to the browser; `MONGO_URI` and `JWT_SECRET` stay in `server/`. The API refuses to start if `JWT_SECRET` is missing, still the example placeholder, or shorter than 32 characters.
 
 ## Local development
 
@@ -395,6 +427,7 @@ Start at the URL printed by Vite, normally `http://localhost:5173`.
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `MONGO_URI` | Yes | MongoDB Atlas connection string, including the database name |
+| `JWT_SECRET` | Yes | Secret used to sign and verify access tokens; at least 32 characters, never commit it |
 | `PORT` | No | HTTP port, default `5000` |
 | `NODE_ENV` | No | `development`, `production`, or `test` |
 | `CLIENT_ORIGIN` | No | Comma-separated browser origins allowed by CORS, default `http://localhost:5173` |
@@ -421,15 +454,16 @@ The frontend is ready for Vercel's Vite preset. Because the app now lives in `cl
 4. Use `npm run build` as the build command.
 5. Use `dist` as the output directory.
 6. Add `VITE_API_BASE_URL=https://your-api-host.example.com/api` for Production, Preview, and Development.
-7. Deploy `server/` separately, set `MONGO_URI` there, and add the deployed frontend origin to `CLIENT_ORIGIN`.
+7. Deploy `server/` separately, set `MONGO_URI`, `JWT_SECRET`, and `CLIENT_ORIGIN` there, and add the deployed frontend origin to `CLIENT_ORIGIN`.
 
-No database secret is ever sent to the browser.
+No database or JWT secret is ever sent to the browser.
 
 ## Data and privacy
 
 - People and expenses are stored in MongoDB through the API, not in `localStorage`.
 - The browser keeps only in-memory React state while the page is open.
-- The API has no authentication in this assignment version, so anyone who can reach it can read and write the shared group data.
+- The API now supports user registration, login, and a protected `/api/auth/me` route. The existing people and expense routes are still shared and unauthenticated, so anyone who can reach them can read and write the shared group data.
+- Passwords are stored only as bcrypt hashes and are excluded from queries by default. JWTs are signed with a server-only secret and expire after seven days.
 - Week 1 `localStorage` snapshots are not imported automatically.
 - The data is not encrypted at the application layer beyond MongoDB Atlas's transport and storage protections.
 
@@ -437,7 +471,9 @@ No database secret is ever sent to the browser.
 
 - Splitting is always equal across current people.
 - No custom shares, recurring expenses, settlement history, or “mark as paid” action.
-- No authentication, user accounts, or per-group permissions. The API currently exposes one shared collection of people and expenses.
+- No frontend authentication screens yet; registration, login, and `/api/auth/me` are backend/Postman only.
+- No authentication middleware on people or expense routes, no group ownership, and no per-user data isolation. The API still exposes one shared collection of people and expenses.
+- No refresh tokens, logout/revocation list, password reset, email verification, or rate limiting yet. A stolen token remains valid until its seven-day expiry.
 - No optimistic concurrency: a refresh can overwrite a concurrent edit with the latest server response.
 - Person deletion is a two-step server operation (delete linked expenses, then the person) and is not wrapped in a MongoDB transaction.
 - If the API is unreachable, reads show an error state and writes are rejected; there is no offline queue.
