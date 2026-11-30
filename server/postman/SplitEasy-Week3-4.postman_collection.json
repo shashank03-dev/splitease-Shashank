@@ -1,0 +1,1291 @@
+{
+  "info": {
+    "_postman_id": "d7f0b6b1-98a2-4d0c-9a8a-5b1f7b3f9a10",
+    "name": "SplitEasy — Week 3/4 Groups & Group Expenses",
+    "description": "Authenticated group CRUD, group-scoped expenses, owner isolation and cascading deletion. Run against http://localhost:5000/api after starting the server. Creates two throwaway users per run; group/expense data is deleted by the cascade requests at the end.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000/api"
+    },
+    {
+      "key": "userAEmail",
+      "value": ""
+    },
+    {
+      "key": "userBEmail",
+      "value": ""
+    },
+    {
+      "key": "userAId",
+      "value": ""
+    },
+    {
+      "key": "userBId",
+      "value": ""
+    },
+    {
+      "key": "userAToken",
+      "value": ""
+    },
+    {
+      "key": "userBToken",
+      "value": ""
+    },
+    {
+      "key": "groupAId",
+      "value": ""
+    },
+    {
+      "key": "groupBId",
+      "value": ""
+    },
+    {
+      "key": "expenseAId",
+      "value": ""
+    },
+    {
+      "key": "expenseA2Id",
+      "value": ""
+    },
+    {
+      "key": "expenseBId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Authentication",
+      "item": [
+        {
+          "name": "01 · Register User A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201))",
+                  "const body = pm.response.json()",
+                  "pm.test('password hash is not returned', () => pm.expect(body.data.user).to.not.have.property('password'))",
+                  "pm.collectionVariables.set('userAEmail', body.data.user.email)",
+                  "pm.collectionVariables.set('userAId', body.data.user._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Week 4 User A\",\n  \"email\": \"week4.a.{{$timestamp}}.{{$randomInt}}@example.com\",\n  \"password\": \"TestPass123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "02 · Login User A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('JWT returned', () => pm.expect(body.data.token).to.be.a('string').and.not.empty)",
+                  "pm.collectionVariables.set('userAToken', body.data.token)",
+                  "pm.collectionVariables.set('userAId', body.data.user._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userAEmail}}\",\n  \"password\": \"TestPass123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "03 · Register User B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201))",
+                  "const body = pm.response.json()",
+                  "pm.test('safe user returned', () => pm.expect(body.data.user).to.not.have.property('password'))",
+                  "pm.collectionVariables.set('userBEmail', body.data.user.email)",
+                  "pm.collectionVariables.set('userBId', body.data.user._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Week 4 User B\",\n  \"email\": \"week4.b.{{$timestamp}}.{{$randomInt}}@example.com\",\n  \"password\": \"TestPass123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "04 · Login User B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('JWT returned', () => pm.expect(body.data.token).to.be.a('string').and.not.empty)",
+                  "pm.collectionVariables.set('userBToken', body.data.token)",
+                  "pm.collectionVariables.set('userBId', body.data.user._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userBEmail}}\",\n  \"password\": \"TestPass123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · Group validation",
+      "item": [
+        {
+          "name": "05 · Reject group with one member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400))",
+                  "pm.test('member count message', () => pm.expect(pm.response.json().errors[0].message).to.include('between 2 and 6'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Too Small\",\n  \"members\": [\n    \"Aman\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "06 · Reject group with seven members",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400))",
+                  "pm.test('member count message', () => pm.expect(pm.response.json().errors[0].message).to.include('between 2 and 6'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Too Large\",\n  \"members\": [\n    \"A\",\n    \"B\",\n    \"C\",\n    \"D\",\n    \"E\",\n    \"F\",\n    \"G\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "07 · Reject duplicate member names",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400))",
+                  "pm.test('duplicate message', () => pm.expect(pm.response.json().errors[0].message).to.include('unique'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Duplicate Members\",\n  \"members\": [\n    \"Aman\",\n    \"aman\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08 · Reject empty group name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400))",
+                  "pm.test('name required message', () => pm.expect(pm.response.json().errors[0].message).to.include('required'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \",\n  \"members\": [\n    \"Aman\",\n    \"Riya\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · Group ownership",
+      "item": [
+        {
+          "name": "09 · User A creates Goa Trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201))",
+                  "const body = pm.response.json()",
+                  "pm.test('owner is the authenticated User A, not the body value', () => pm.expect(body.data.owner).to.eql(pm.collectionVariables.get('userAId')))",
+                  "pm.test('two members stored', () => pm.expect(body.data.members).to.eql(['Aman', 'Riya']))",
+                  "pm.collectionVariables.set('groupAId', body.data._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Goa Trip\",\n  \"members\": [\n    \"Aman\",\n    \"Riya\"\n  ],\n  \"owner\": \"000000000000000000000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "10 · User B creates College Trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201))",
+                  "const body = pm.response.json()",
+                  "pm.test('owner is the authenticated User B', () => pm.expect(body.data.owner).to.eql(pm.collectionVariables.get('userBId')))",
+                  "pm.collectionVariables.set('groupBId', body.data._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userBToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"College Trip\",\n  \"members\": [\n    \"Karan\",\n    \"Neha\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "11 · User A sees only Goa Trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('exactly one group', () => pm.expect(body.data).to.have.length(1))",
+                  "pm.test('group is Goa Trip', () => pm.expect(body.data[0].name).to.eql('Goa Trip'))",
+                  "pm.test('every group is owned by User A', () => body.data.forEach((group) => pm.expect(group.owner).to.eql(pm.collectionVariables.get('userAId'))))",
+                  "pm.test('College Trip is absent', () => pm.expect(body.data.map((group) => group.name)).to.not.include('College Trip'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups"
+          }
+        },
+        {
+          "name": "12 · User B sees only College Trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('exactly one group', () => pm.expect(body.data).to.have.length(1))",
+                  "pm.test('group is College Trip', () => pm.expect(body.data[0].name).to.eql('College Trip'))",
+                  "pm.test('Goa Trip is absent', () => pm.expect(body.data.map((group) => group.name)).to.not.include('Goa Trip'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userBToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups"
+          }
+        },
+        {
+          "name": "13 · Reject group list without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401))",
+                  "pm.test('success is false', () => pm.expect(pm.response.json().success).to.eql(false))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/groups"
+          }
+        },
+        {
+          "name": "14 · Reject an invalid token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401))",
+                  "pm.test('success is false', () => pm.expect(pm.response.json().success).to.eql(false))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer not.a.valid.jwt"
+              }
+            ],
+            "url": "{{baseUrl}}/groups"
+          }
+        },
+        {
+          "name": "15 · Reject a malformed group id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Group not found.', () => pm.expect(pm.response.json().message).to.eql('Group not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/not-a-valid-id/expenses"
+          }
+        },
+        {
+          "name": "16 · User A cannot delete User B group",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Group not found.', () => pm.expect(pm.response.json().message).to.eql('Group not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupBId}}"
+          }
+        },
+        {
+          "name": "17 · User B cannot read User A group expenses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Group not found.', () => pm.expect(pm.response.json().message).to.eql('Group not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userBToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 · Group expenses",
+      "item": [
+        {
+          "name": "18 · User A adds dinner expense (lowercase payer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201))",
+                  "const body = pm.response.json()",
+                  "pm.test('paidBy is canonicalised to the group member', () => pm.expect(body.data.paidBy).to.eql('Aman'))",
+                  "pm.test('expense is attached to Goa Trip', () => pm.expect(body.data.group).to.eql(pm.collectionVariables.get('groupAId')))",
+                  "pm.collectionVariables.set('expenseAId', body.data._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Beach shack dinner\",\n  \"amount\": 2400.5,\n  \"paidBy\": \"aman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "19 · User A adds cab expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201))",
+                  "pm.collectionVariables.set('expenseA2Id', pm.response.json().data._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Cab to airport\",\n  \"amount\": 800,\n  \"paidBy\": \"Riya\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "20 · User B adds hostel expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201))",
+                  "pm.collectionVariables.set('expenseBId', pm.response.json().data._id)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userBToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupBId}}/expenses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Hostel booking\",\n  \"amount\": 3000,\n  \"paidBy\": \"Karan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "21 · User A lists Goa Trip expenses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('two expenses returned', () => pm.expect(body.data).to.have.length(2))",
+                  "pm.test('every expense belongs to Goa Trip', () => body.data.forEach((expense) => pm.expect(expense.group).to.eql(pm.collectionVariables.get('groupAId'))))",
+                  "pm.test('newest first', () => pm.expect(new Date(body.data[0].createdAt).getTime()).to.be.at.least(new Date(body.data[1].createdAt).getTime()))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses"
+          }
+        },
+        {
+          "name": "22 · User A updates the dinner expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('description updated', () => pm.expect(body.data.description).to.eql('Beach shack dinner + tip'))",
+                  "pm.test('amount updated', () => pm.expect(body.data.amount).to.eql(2600))",
+                  "pm.test('paidBy updated and canonical', () => pm.expect(body.data.paidBy).to.eql('Riya'))",
+                  "pm.test('group reference is unchanged', () => pm.expect(body.data.group).to.eql(pm.collectionVariables.get('groupAId')))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses/{{expenseAId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Beach shack dinner + tip\",\n  \"amount\": 2600,\n  \"paidBy\": \"Riya\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "23 · Reject expense with an unknown payer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400))",
+                  "pm.test('paidBy error', () => pm.expect(pm.response.json().errors[0].message).to.include('group members'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Unknown payer\",\n  \"amount\": 100,\n  \"paidBy\": \"Priya\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "24 · Reject expense with a non-positive amount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400))",
+                  "pm.test('amount error', () => pm.expect(pm.response.json().errors[0].message).to.include('greater than 0'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Invalid amount\",\n  \"amount\": -5,\n  \"paidBy\": \"Aman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "25 · Reject expense with an empty description",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400))",
+                  "pm.test('description error', () => pm.expect(pm.response.json().errors[0].message).to.include('required'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"   \",\n  \"amount\": 100,\n  \"paidBy\": \"Aman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "26 · Reject an invalid expense id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Expense not found.', () => pm.expect(pm.response.json().message).to.eql('Expense not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses/not-an-id"
+          }
+        },
+        {
+          "name": "27 · User A cannot update User B expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Group not found.', () => pm.expect(pm.response.json().message).to.eql('Group not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupBId}}/expenses/{{expenseBId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Hijacked\",\n  \"amount\": 1,\n  \"paidBy\": \"Karan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "28 · User A cannot delete User B expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Group not found.', () => pm.expect(pm.response.json().message).to.eql('Group not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupBId}}/expenses/{{expenseBId}}"
+          }
+        },
+        {
+          "name": "29 · User A cannot reach a B expense via their own group",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Expense not found.', () => pm.expect(pm.response.json().message).to.eql('Expense not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses/{{expenseBId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 · Cascading deletion",
+      "item": [
+        {
+          "name": "30 · User A deletes one expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses/{{expenseA2Id}}"
+          }
+        },
+        {
+          "name": "31 · User A deletes Goa Trip and its remaining expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('one remaining expense was cascaded', () => pm.expect(body.data.deletedExpenseCount).to.eql(1))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}"
+          }
+        },
+        {
+          "name": "32 · Deleted Goa Trip now returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404))",
+                  "pm.test('Group not found.', () => pm.expect(pm.response.json().message).to.eql('Group not found.'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userAToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupAId}}/expenses"
+          }
+        },
+        {
+          "name": "33 · User B deletes College Trip and its expense",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200))",
+                  "const body = pm.response.json()",
+                  "pm.test('one expense was cascaded', () => pm.expect(body.data.deletedExpenseCount).to.eql(1))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userBToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/groups/{{groupBId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

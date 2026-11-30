@@ -22,11 +22,18 @@ const expenseSchema = new mongoose.Schema(
         message: 'Amount must be a finite number.',
       },
     },
+    // Since Week 4, paidBy is one of the group's embedded member names rather
+    // than a reference to the removed global Person collection.
     paidBy: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Person',
+      type: String,
       required: [true, 'paidBy is required.'],
-      index: true,
+      trim: true,
+    },
+    group: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Group',
+      required: [true, 'Group is required.'],
+      immutable: true,
     },
     date: {
       type: Date,
@@ -40,8 +47,8 @@ const expenseSchema = new mongoose.Schema(
   },
 )
 
-// Matches the list query: newest expense first, with a stable tie-breaker.
-expenseSchema.index({ date: -1, createdAt: -1 })
+// Every read is scoped to a group and ordered newest first.
+expenseSchema.index({ group: 1, date: -1, createdAt: -1 })
 
 const Expense = mongoose.model('Expense', expenseSchema)
 

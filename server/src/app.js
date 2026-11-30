@@ -5,9 +5,8 @@ import { ensureDatabase } from './middleware/ensureDatabase.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import { notFound } from './middleware/notFound.js'
 import authRoutes from './routes/auth.routes.js'
-import expenseRoutes from './routes/expense.routes.js'
+import groupRoutes from './routes/group.routes.js'
 import healthRoutes from './routes/health.routes.js'
-import personRoutes from './routes/person.routes.js'
 
 const app = express()
 
@@ -42,15 +41,13 @@ app.get('/', (req, res) => {
     message: 'SplitEasy API',
     health: '/api/health',
     auth: '/api/auth',
-    expenses: '/api/expenses',
-    people: '/api/people',
+    groups: '/api/groups',
   })
 })
 
 app.use('/api/health', healthRoutes)
 app.use('/api/auth', authRoutes)
-app.use('/api/expenses', expenseRoutes)
-app.use('/api/people', personRoutes)
+app.use('/api/groups', groupRoutes)
 
 // Unknown routes and thrown errors are handled in one place.
 app.use(notFound)

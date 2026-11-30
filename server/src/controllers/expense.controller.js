@@ -1,7 +1,10 @@
 import Expense, {
   MAX_DESCRIPTION_LENGTH,
 } from '../models/expense.model.js'
-import { validatePayerReference } from '../services/person.service.js'
+import {
+  findOwnedGroupOrThrow,
+  resolveGroupMember,
+} from '../services/group.service.js'
 import { ApiError } from '../utils/apiError.js'
 import { isObjectId } from '../utils/objectId.js'
 
@@ -18,7 +21,10 @@ function validateExpenseBody(body) {
   let paidBy
   let date
 
-  if (typeof input.description !== 'string' || input.description.trim() === '') {
+  if (
+    typeof input.description !== 'string' ||
+    input.description.trim() === ''
+  ) {
     errors.push({
       field: 'description',
       message: 'Description is required.',
@@ -63,7 +69,7 @@ function validateExpenseBody(body) {
   } else if (typeof input.paidBy !== 'string') {
     errors.push({
       field: 'paidBy',
-      message: 'paidBy must be a valid person id.',
+      message: 'paidBy must be a member name.',
     })
   } else {
     paidBy = input.paidBy.trim()
@@ -88,12 +94,28 @@ function validateExpenseBody(body) {
   }
 }
 
-async function findExpenseOrThrow(id) {
-  if (!isObjectId(id)) {
+function invalidPayerError() {
+  return new ApiError(400, 'Validation failed.', [
+    {
+      field: 'paidBy',
+      message: 'paidBy must be one of the group members.',
+    },
+  ])
+}
+
+/**
+ * Find one expense inside an already-verified group. The group filter is what
+ * stops a valid expense id from another group being read or changed.
+ */
+async function findGroupExpenseOrThrow(group, expenseId) {
+  if (!isObjectId(expenseId)) {
     throw new ApiError(404, 'Expense not found.')
   }
 
-  const expense = await Expense.findById(id)
+  const expense = await Expense.findOne({
+    _id: expenseId,
+    group: group._id,
+  })
 
   if (!expense) {
     throw new ApiError(404, 'Expense not found.')
@@ -103,11 +125,12 @@ async function findExpenseOrThrow(id) {
 }
 
 /**
- * GET /api/expenses
- * Returns every expense, newest first. An empty collection is still a 200.
+ * GET /api/groups/:id/expenses
+ * Verifies ownership first, then returns only that group's expenses.
  */
-export async function listExpenses(req, res) {
-  const expenses = await Expense.find()
+export async function listGroupExpenses(req, res) {
+  const group = await findOwnedGroupOrThrow(req.params.id, req.user._id)
+  const expenses = await Expense.find({ group: group._id })
     .sort({ date: -1, createdAt: -1, _id: -1 })
     .lean()
 
@@ -119,23 +142,28 @@ export async function listExpenses(req, res) {
 }
 
 /**
- * POST /api/expenses
- * Validates the body, checks the payer reference, then persists the expense.
+ * POST /api/groups/:id/expenses
+ * The payer must be one of the group's embedded member names.
  */
-export async function createExpense(req, res) {
+export async function createGroupExpense(req, res) {
+  const group = await findOwnedGroupOrThrow(req.params.id, req.user._id)
   const { errors, values } = validateExpenseBody(req.body)
 
   if (errors.length > 0) {
     throw new ApiError(400, 'Validation failed.', errors)
   }
 
-  // Kept separate so the Person lookup is reusable by create and update.
-  const payerId = await validatePayerReference(values.paidBy)
+  const payerName = resolveGroupMember(group, values.paidBy)
+
+  if (!payerName) {
+    throw invalidPayerError()
+  }
 
   const expense = await Expense.create({
     description: values.description,
     amount: values.amount,
-    paidBy: payerId,
+    paidBy: payerName,
+    group: group._id,
     ...(values.date ? { date: values.date } : {}),
   })
 
@@ -147,23 +175,27 @@ export async function createExpense(req, res) {
 }
 
 /**
- * PUT /api/expenses/:id
- * Replaces the editable fields after validating the body and the payer.
- * Omitting `date` keeps the existing date.
+ * PUT /api/groups/:id/expenses/:expenseId
+ * Replaces the editable fields after verifying ownership and membership.
  */
-export async function updateExpense(req, res) {
-  const expense = await findExpenseOrThrow(req.params.id)
+export async function updateGroupExpense(req, res) {
+  const group = await findOwnedGroupOrThrow(req.params.id, req.user._id)
+  const expense = await findGroupExpenseOrThrow(group, req.params.expenseId)
   const { errors, values } = validateExpenseBody(req.body)
 
   if (errors.length > 0) {
     throw new ApiError(400, 'Validation failed.', errors)
   }
 
-  const payerId = await validatePayerReference(values.paidBy)
+  const payerName = resolveGroupMember(group, values.paidBy)
+
+  if (!payerName) {
+    throw invalidPayerError()
+  }
 
   expense.description = values.description
   expense.amount = values.amount
-  expense.paidBy = payerId
+  expense.paidBy = payerName
 
   if (values.date) {
     expense.date = values.date
@@ -179,16 +211,18 @@ export async function updateExpense(req, res) {
 }
 
 /**
- * DELETE /api/expenses/:id
- * Deletes one expense, or returns 404 if it does not exist.
+ * DELETE /api/groups/:id/expenses/:expenseId
+ * Both the group and the expense lookup are ownership-scoped.
  */
-export async function deleteExpense(req, res) {
-  const expense = await findExpenseOrThrow(req.params.id)
+export async function deleteGroupExpense(req, res) {
+  const group = await findOwnedGroupOrThrow(req.params.id, req.user._id)
+  const expense = await findGroupExpenseOrThrow(group, req.params.expenseId)
+
   await expense.deleteOne()
 
   res.status(200).json({
     success: true,
     message: 'Expense deleted.',
-    data: { _id: expense._id },
+    data: { _id: expense._id, group: group._id },
   })
 }

@@ -9,11 +9,11 @@ A shared expense manager for friends, flatmates, and travel groups. Built for th
 
 SplitEasy replaces manual shared-expense arithmetic with a focused workflow. A group of 2–6 people can add themselves, log who paid for what, see each person's equal share and net balance, delete mistakes, and follow a clear “Who pays whom” settlement plan.
 
-The Week 1 React interface is now fully connected to the Week 2 Express and MongoDB API. People and expenses are loaded with `GET` requests when the app starts, created with `POST`, and deleted with `DELETE`. MongoDB is the source of truth; the browser no longer writes group data to `localStorage`.
+The Week 1 React interface was connected to the Week 2 Express and MongoDB API, which stored one global list of people and one global list of expenses. Week 3 introduced user accounts, and Week 4 replaced that shared model with user-owned groups and group-scoped expenses. The Person model and the `/api/people` and global `/api/expenses` routes have been removed, so the current React client will show API errors until the Day 5 frontend migration wires it to the group endpoints.
 
-Week 3 adds user accounts to the backend: registration and login issue a seven-day JWT, passwords are stored as bcrypt hashes, and `GET /api/auth/me` is protected by reusable JWT middleware. The React app does not use these endpoints yet.
+Registration and login issue a seven-day JWT, passwords are stored as bcrypt hashes, and every group and expense route is protected by reusable JWT middleware. A group belongs to exactly one authenticated user, stores two to six member names, and owns all of its expenses. Another user's group always returns `404`, never `403`, so the API does not reveal that it exists.
 
-If the API is unavailable, the interface stays mounted and shows an actionable error with a retry action. Loading states are shown while the initial requests are in flight.
+If the API is unavailable, the existing interface stays mounted and shows an actionable error with a retry action. Loading states are shown while requests are in flight.
 
 ## Problem statement
 
@@ -39,24 +39,25 @@ SplitEasy solves those problems with an equal-share model, exact currency arithm
 - Return only `_id`, name, email, and timestamps; password hashes are never serialized
 - Reject duplicate emails with `409` and use one generic `401` message for bad login credentials
 
-### Group management
+### Group management (backend)
 
-- Add and remove 2–6 people through the API
-- Trim and normalize names
-- Reject empty, overlong, and case-insensitive duplicate names
-- Show group capacity, remaining slots, and validation feedback
-- Prevent removing a person who is linked to an expense
-- Use the real MongoDB `_id` returned by the API for every person
+- Create, list and delete groups through authenticated `/api/groups` routes
+- Store the owner exclusively from the verified JWT; a frontend `owner` field is ignored
+- Store two to six member names inside each group
+- Reject empty or overlong group names, out-of-range member counts, duplicate member names, and invalid member values
+- List only the authenticated user's groups
+- Delete a group's expenses before deleting the group
+- Return `404` for malformed ids, missing groups, and groups owned by another account
 
-### Expense management
+### Expense management (backend)
 
-- Add an expense with description, amount, and payer
-- Reject empty descriptions, invalid amounts, and unknown payers on both client and server
+- Every expense belongs to exactly one group through a required immutable `group` reference
+- Create, list, update and delete expenses through `/api/groups/:id/expenses`
+- Require `paidBy` to match one of that group's member names
+- Reject empty descriptions, non-positive or invalid amounts, invalid dates, and unknown payers
 - List expenses newest first
-- Delete any expense with a labelled, keyboard-accessible control
-- Send the MongoDB `_id` to `DELETE /api/expenses/:id`
-- Recalculate totals, shares, balances, and settlement arrows immediately after the server confirms a change
-- Re-fetch the collection after successful writes so the API remains authoritative
+- Scope every expense query to an owner-verified group
+- The Week 1 React expense screens still call the removed Week 2 routes until the Day 5 migration
 
 ### Split summary and balances
 
@@ -73,13 +74,13 @@ SplitEasy solves those problems with an equal-share model, exact currency arithm
 - Shows an “Everyone is settled up” state when no transfer is needed
 - Draws arrows when the section scrolls into view and respects reduced-motion preferences
 
-### API-backed data flow
+### Week 2 API-backed UI (pending Day 5 migration)
 
 - `VITE_API_BASE_URL` configures the API origin for each Vite environment
 - A reusable service layer centralizes URLs, JSON headers, timeouts, response parsing, and API errors
-- `GET /api/people` and `GET /api/expenses` run when the app mounts
-- `POST /api/people`, `POST /api/expenses`, and `DELETE /api/expenses/:id` replace the old local mutations
-- Successful writes refresh the visible collection from the API
+- The legacy UI calls `GET /api/people` and `GET /api/expenses`, which were removed in Week 4
+- `POST /api/people`, `POST /api/expenses`, and `DELETE /api/expenses/:id` are likewise removed and must be replaced with authenticated group calls
+- Successful writes refreshed the visible collection from the API in Week 2
 - Inline loading states replace empty states while data is being fetched
 - A page-level error banner and in-card retry actions explain API or network failures
 - Unsuccessful requests become typed `ApiError` values instead of uncaught exceptions
@@ -117,20 +118,19 @@ SplitEasy solves those problems with an equal-share model, exact currency arithm
 
 ## Integration architecture
 
+> **Week 4 status:** the backend is now group-based and JWT-protected. The React client still contains the Week 2 people/global-expense flow and receives `404` from the removed routes until the Day 5 migration. The client-specific sections below are retained as a record of that flow.
+
 ```text
-React components
-      │  render data and emit user actions
+React components and hooks (Week 2 client, pending Day 5 migration)
+      │
       ▼
-Custom hooks: usePeople, useExpenses
-      │  own loading, error, and mutation state
+Express API with reusable JWT authentication middleware
+      │
       ▼
-API service layer: peopleApi / expensesApi / apiClient
-      │  fetch, JSON, timeout, response parsing, ApiError
+Group routes/controllers + group-scoped expense routes
+      │  ownership checks, validation, 404 isolation
       ▼
-Express routes and controllers
-      │  validation, status codes, pagination-free collections
-      ▼
-Mongoose models: Person, Expense
+Mongoose models: User, Group, Expense
       │
       ▼
 MongoDB Atlas
@@ -138,7 +138,7 @@ MongoDB Atlas
 
 ### Why the service layer exists
 
-Components should not know HTTP method names, JSON headers, or error response shapes. `client/src/services/apiClient.js` provides one `apiRequest` function, and `peopleApi.js` / `expensesApi.js` expose task-focused functions:
+Components should not know HTTP method names, JSON headers, or error response shapes. On the client, `client/src/services/apiClient.js` provides one `apiRequest` function. The legacy `peopleApi.js` and `expensesApi.js` expose task-focused functions:
 
 ```js
 fetchPeople()
@@ -149,25 +149,25 @@ createExpense({ description, amount, paidBy })
 deleteExpense(id)
 ```
 
-Every request returns normalized data or throws an `ApiError` with a user-readable message and optional field details. Network failures, timeouts, non-2xx responses, malformed JSON, and `success: false` payloads all take the same path, so no failed request can crash React.
+These functions are part of the Week 2 UI and must be replaced during the Day 5 migration with authenticated group and group-expense calls. Every request already returns normalized data or throws an `ApiError` with a user-readable message and optional field details. Network failures, timeouts, non-2xx responses, malformed JSON, and `success: false` payloads all take the same path, so no failed request can crash React.
 
 ### Why the data is mapped
 
-The API returns MongoDB documents with `_id` and `paidBy`. The existing Week 1 components and balance utilities use `id` and `payerId`. `client/src/utils/apiMappers.js` performs that translation once at the network boundary:
+The legacy Week 2 API returned MongoDB documents with `_id` and `paidBy`. The existing Week 1 components and balance utilities use `id` and `payerId`. `client/src/utils/apiMappers.js` performs that translation once at the network boundary:
 
 - `person._id` → `person.id`
 - `expense._id` → `expense.id`
 - `expense.paidBy` → `expense.payerId`
 - payer names are joined from the current people list for display, never stored as a duplicate copy
 
-This preserves all Week 1 calculations while ensuring every id used by the UI is the actual MongoDB id.
+This preserves all Week 1 calculations while ensuring every id used by the UI is the actual MongoDB id. The Week 4 backend now returns `paidBy` as a member name and `group` as a group id, so the Day 5 mapper must be updated alongside the API calls.
 
 ### Async flow and `useEffect`
 
 Each data hook fetches its collection in a mount effect. The effect uses an `AbortController` so an unmount or React StrictMode's development remount cancels the first request instead of applying a stale response. State is updated only after the promise settles:
 
 1. Initial state is `isLoading: true`.
-2. `useEffect` starts `GET /api/people` and `GET /api/expenses`.
+2. The legacy `useEffect` starts `GET /api/people` and `GET /api/expenses`.
 3. On success, the normalized arrays are stored and `hasLoaded` becomes true.
 4. On failure, a readable message is stored and `isLoading` becomes false.
 5. Mutations call the API, update state from the server response, then re-fetch the collection.
@@ -208,25 +208,27 @@ This example is covered by the balance unit tests.
 
 ## API endpoints
 
-| Method | Path | Purpose | Used by |
+| Method | Path | Purpose | Auth |
 | --- | --- | --- | --- |
-| `POST` | `/api/auth/register` | Create an account and return a JWT | Postman/manual until frontend auth ships |
-| `POST` | `/api/auth/login` | Verify credentials and return a JWT | Postman/manual until frontend auth ships |
-| `GET` | `/api/auth/me` | Return the authenticated user; requires `Authorization: Bearer <token>` | Postman/manual until frontend auth ships |
-| `GET` | `/api/people` | List people alphabetically | Initial load, refresh after writes |
-| `POST` | `/api/people` | Create a person | Add person form |
-| `DELETE` | `/api/people/:id` | Delete a person and their expenses | Remove person button |
-| `GET` | `/api/expenses` | List expenses, newest first | Initial load, refresh after writes |
-| `POST` | `/api/expenses` | Create an expense | Add expense form |
-| `DELETE` | `/api/expenses/:id` | Delete one expense | Delete expense button |
-| `GET` | `/api/health` | API and database status | Manual/backend checks |
-| `PUT` | `/api/expenses/:id` | Update an expense | Available in the API; no edit UI yet |
+| `POST` | `/api/auth/register` | Create an account and return a JWT | Public |
+| `POST` | `/api/auth/login` | Verify credentials and return a JWT | Public |
+| `GET` | `/api/auth/me` | Return the authenticated user | Bearer |
+| `GET` | `/api/groups` | List only the authenticated user's groups | Bearer |
+| `POST` | `/api/groups` | Create a group owned by the authenticated user | Bearer |
+| `DELETE` | `/api/groups/:id` | Delete an owned group and all of its expenses | Bearer |
+| `GET` | `/api/groups/:id/expenses` | List one owned group's expenses, newest first | Bearer |
+| `POST` | `/api/groups/:id/expenses` | Add an expense to an owned group | Bearer |
+| `PUT` | `/api/groups/:id/expenses/:expenseId` | Update an expense inside an owned group | Bearer |
+| `DELETE` | `/api/groups/:id/expenses/:expenseId` | Delete an expense inside an owned group | Bearer |
+| `GET` | `/api/health` | API and database status | Public |
 
 Registration accepts `name`, `email`, and `password`. Login accepts `email` and `password`. Both return `data.token` and `data.user`; `GET /api/auth/me` returns `data.user`. The safe user shape is `_id`, `name`, `email`, `createdAt`, and `updatedAt` — never `password`.
 
-`POST /api/expenses` accepts `description`, `amount`, and `paidBy`, plus an optional ISO-8601 `date`. `paidBy` must be the MongoDB id of an existing person. Deleting a person deletes every expense paid by that person before removing the person. This is application-level referential integrity because MongoDB does not enforce foreign keys in this schema.
+`POST /api/groups` accepts `name` and `members` only. `members` must be an array of two to six unique names. The API ignores any `owner` value in the body and sets the owner from the verified JWT subject. `GET /api/groups` filters by that same owner id.
 
-The people and expense routes are still shared and unauthenticated in this step. Only `/api/auth/me` is protected so far; group ownership and per-user data scoping come later.
+Group expense routes accept `description`, `amount`, and `paidBy`, plus an optional ISO-8601 `date` on create/update. `paidBy` must match one of the group's member names; matching is case-insensitive and the stored spelling is canonicalised to the member name. Every lookup combines the group id with the authenticated owner id, and every expense lookup also combines the expense id with the verified group id. Missing, malformed, foreign-owned, and cross-group resources all return `404`.
+
+Deleting a group first runs `Expense.deleteMany({ group: group._id })`, then deletes the group, so the cascade is application-level rather than a MongoDB transaction. The Postman collection in `server/postman/` exercises all of these routes and the isolation rules.
 
 ## Project structure
 
@@ -291,28 +293,32 @@ splitease-Shashank/
 │   │   ├── controllers/
 │   │   │   ├── auth.controller.js
 │   │   │   ├── expense.controller.js
-│   │   │   └── person.controller.js
+│   │   │   └── group.controller.js
 │   │   ├── middleware/
 │   │   │   ├── auth.middleware.js
+│   │   │   ├── ensureDatabase.js
 │   │   │   ├── errorHandler.js
 │   │   │   └── notFound.js
 │   │   ├── models/
 │   │   │   ├── expense.model.js
-│   │   │   ├── person.model.js
+│   │   │   ├── group.model.js
 │   │   │   └── user.model.js
 │   │   ├── routes/
 │   │   │   ├── auth.routes.js
-│   │   │   ├── expense.routes.js
-│   │   │   ├── health.routes.js
-│   │   │   └── person.routes.js
+│   │   │   ├── group.routes.js
+│   │   │   └── health.routes.js
 │   │   ├── services/
-│   │   │   └── person.service.js
+│   │   │   └── group.service.js
 │   │   ├── utils/
 │   │   │   ├── apiError.js
 │   │   │   ├── jwt.js
 │   │   │   └── objectId.js
 │   │   ├── app.js
 │   │   └── start.js
+│   ├── postman/
+│   │   ├── SplitEasy-Local.postman_environment.json
+│   │   ├── SplitEasy-Week3-4.postman_collection.json
+│   │   └── README.md
 │   ├── .env.example
 │   ├── package.json
 │   └── package-lock.json
@@ -329,7 +335,7 @@ The server separates concerns so it can grow without becoming one large file:
 - `routes/` maps each URL and method to a controller.
 - `controllers/` validates request input and builds responses.
 - `models/` defines Mongoose schemas and database-level rules, including password hashing.
-- `services/` holds cross-model rules such as validating a payer reference.
+- `services/` holds shared ownership rules such as loading a group only when it belongs to the authenticated user.
 - `middleware/` contains shared authentication, 404 and error handling.
 - `utils/` contains small shared helpers such as the API error type and JWT signing.
 
@@ -404,15 +410,18 @@ Start at the URL printed by Vite, normally `http://localhost:5173`.
 
 ## Manual integration check
 
-1. Start MongoDB connectivity with `cd server && npm run dev`.
-2. Start the client with `cd client && npm run dev`.
-3. Add two people. Confirm the browser Network panel shows `POST /api/people` followed by `GET /api/people`.
-4. Add an expense for one of those people. Confirm `POST /api/expenses` followed by `GET /api/expenses`.
-5. Confirm the expense appears, and the total, equal share, balances, and settlement plan are correct.
-6. Refresh the browser. The people and expense should return from `GET /api/people` and `GET /api/expenses`.
-7. Delete the expense. Confirm the request is `DELETE /api/expenses/<24-character Mongo id>`, the row disappears, totals update, and every balance returns to zero.
-8. Stop the backend and refresh. Confirm the notice and card error states appear, the app stays usable, and Retry recovers after the backend restarts.
-9. Resize to 320 px and 375 px and confirm there is no horizontal scrolling.
+Backend (Week 4):
+
+1. Start the API with `cd server && npm run dev`.
+2. Import `server/postman/SplitEasy-Week3-4.postman_collection.json` into Postman, or run it with `npx newman run server/postman/SplitEasy-Week3-4.postman_collection.json --env-var baseUrl=http://localhost:5000/api`.
+3. Run the whole collection in order. It registers User A and User B, creates Goa Trip and College Trip, and exercises group validation, ownership isolation, expense validation, cross-user access and cascading deletion.
+4. Confirm 33 requests and 75 assertions pass.
+5. Confirm User A's group list contains only Goa Trip and User B's contains only College Trip.
+6. Confirm requests without a token return `401`, malformed ids return `404`, and every attempt to read or mutate the other user's group or expense returns `404`.
+7. Confirm deleting each group reports `deletedExpenseCount: 1`, and query MongoDB afterwards: `db.groups.countDocuments()` and `db.expenses.countDocuments()` should both be `0`.
+8. The collection leaves its two timestamped test users in `users`. Remove those accounts manually if you do not want them.
+
+The React client is intentionally not part of this check yet. It still calls `/api/people` and `/api/expenses`, which were removed on Day 4, so the UI will show API errors until the Day 5 frontend migration is complete.
 
 ## Environment variables
 
@@ -460,22 +469,22 @@ No database or JWT secret is ever sent to the browser.
 
 ## Data and privacy
 
-- People and expenses are stored in MongoDB through the API, not in `localStorage`.
-- The browser keeps only in-memory React state while the page is open.
-- The API now supports user registration, login, and a protected `/api/auth/me` route. The existing people and expense routes are still shared and unauthenticated, so anyone who can reach them can read and write the shared group data.
+- Groups, member names, and expenses are stored in MongoDB through the authenticated API, not in `localStorage`.
+- A group is queryable only through its owner id from the verified JWT. Group and expense ids alone are never sufficient to read or change data.
 - Passwords are stored only as bcrypt hashes and are excluded from queries by default. JWTs are signed with a server-only secret and expire after seven days.
 - Week 1 `localStorage` snapshots are not imported automatically.
 - The data is not encrypted at the application layer beyond MongoDB Atlas's transport and storage protections.
 
 ## Scope and limitations
 
-- Splitting is always equal across current people.
+- Splitting is always equal across the current group members.
 - No custom shares, recurring expenses, settlement history, or “mark as paid” action.
-- No frontend authentication screens yet; registration, login, and `/api/auth/me` are backend/Postman only.
-- No authentication middleware on people or expense routes, no group ownership, and no per-user data isolation. The API still exposes one shared collection of people and expenses.
+- No frontend authentication screens yet; registration, login, groups, and group expenses are backend/Postman only. The React client still calls the removed Week 2 routes.
+- Group deletion cascades with `Expense.deleteMany()` followed by the group delete, not a MongoDB transaction. A failure between the two writes can leave an empty group, and a concurrent expense create can leave an orphaned expense. Retrying the group delete is safe.
+- Member names are editable only by replacing the group; there are no member update routes yet. Renaming a member would also require migrating that group's `paidBy` values.
 - No refresh tokens, logout/revocation list, password reset, email verification, or rate limiting yet. A stolen token remains valid until its seven-day expiry.
 - No optimistic concurrency: a refresh can overwrite a concurrent edit with the latest server response.
-- Person deletion is a two-step server operation (delete linked expenses, then the person) and is not wrapped in a MongoDB transaction.
 - If the API is unreachable, reads show an error state and writes are rejected; there is no offline queue.
-- The edit-expense UI is not implemented even though `PUT /api/expenses/:id` exists.
+- The edit-expense UI is not implemented even though the group-scoped `PUT` route exists.
+- The empty Week 2 `people` collection and stale `expenses.paidBy_1` / `expenses.date_-1_createdAt_-1` indexes still exist in the current database. They are harmless and were left in place because Day 4 data changes require approval; they can be dropped in a later cleanup.
 - Week 1 localStorage data must be re-entered; there is no migration endpoint.
