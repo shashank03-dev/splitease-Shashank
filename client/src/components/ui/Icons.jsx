@@ -131,3 +131,40 @@ export function ReceiptIcon(props) {
     </SvgIcon>
   )
 }
+
+export function LogOutIcon(props) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="m16 17 5-5-5-5" />
+      <path d="M21 12H9" />
+    </SvgIcon>
+  )
+}
+
+export function EditIcon(props) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </SvgIcon>
+  )
+}
+
+export function ArrowLeftIcon(props) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </SvgIcon>
+  )
+}
+
+export function CalendarIcon(props) {
+  return (
+    <SvgIcon {...props}>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M16 3v4M8 3v4M3 11h18" />
+    </SvgIcon>
+  )
+}

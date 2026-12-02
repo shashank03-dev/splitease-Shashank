@@ -4,12 +4,19 @@
  * Components and hooks never call fetch directly. They receive normalized
  * data or a typed ApiError, so network details stay out of the UI layer.
  *
+ * Every authenticated request attaches the stored Bearer token. A 401 response
+ * clears the token and emits an app-wide event, which the auth hook uses to
+ * return the user to the login screen without a page reload.
+ *
  * Only VITE_* variables are exposed to the browser by Vite. MONGO_URI stays
  * inside server/.env and is never referenced from this package.
  */
+import { ApiError } from './apiError'
+import { clearStoredToken, getStoredToken } from './authToken'
 
 const DEFAULT_DEV_API_BASE_URL = 'http://localhost:5000/api'
 const REQUEST_TIMEOUT_MS = 12_000
+export const UNAUTHORIZED_EVENT = 'splitease:unauthorized'
 
 const viteEnvironment = import.meta.env ?? {}
 const configuredBaseUrl =
@@ -23,21 +30,6 @@ export const API_BASE_URL = (configuredBaseUrl || fallbackBaseUrl).replace(
   '',
 )
 
-export class ApiError extends Error {
-  constructor(message, { status = 0, details = [], kind = 'http' } = {}) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-    this.details = Array.isArray(details) ? details : []
-    this.kind = kind
-  }
-}
-
-/** Field names returned by the API mapped to the names used by the forms. */
-const API_FIELD_ALIASES = Object.freeze({
-  paidBy: 'payerId',
-})
-
 function createAbortError() {
   const error = new Error('Request aborted.')
   error.name = 'AbortError'
@@ -48,17 +40,30 @@ function buildRequestUrl(path) {
   return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
 }
 
+function notifyUnauthorized(message) {
+  if (typeof globalThis.dispatchEvent !== 'function') {
+    return
+  }
+
+  if (typeof globalThis.CustomEvent !== 'function') {
+    return
+  }
+
+  globalThis.dispatchEvent(
+    new CustomEvent(UNAUTHORIZED_EVENT, { detail: { message } }),
+  )
+}
+
 /**
  * Sends one JSON request and returns the parsed response body.
  *
  * Every expected failure becomes an ApiError with a user-readable message:
  * network failure, timeout, non-2xx response, invalid JSON, or an API payload
- * that explicitly reports success: false. Unexpected failures reject and are
- * caught by the caller's action handler, so they can never unmount the app.
+ * that explicitly reports success: false.
  */
 export async function apiRequest(
   path,
-  { method = 'GET', body, signal } = {},
+  { method = 'GET', body, signal, auth = true } = {},
 ) {
   if (!API_BASE_URL) {
     throw new ApiError(
@@ -84,6 +89,11 @@ export async function apiRequest(
   }
 
   const headers = { Accept: 'application/json' }
+  const token = auth ? getStoredToken() : ''
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
 
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -143,15 +153,19 @@ export async function apiRequest(
   }
 
   if (!response.ok) {
-    throw new ApiError(
-      payload?.message ||
-        `The API request failed with status ${response.status}.`,
-      {
-        status: response.status,
-        details: payload?.errors,
-        kind: 'http',
-      },
-    )
+    const message =
+      payload?.message || `The API request failed with status ${response.status}.`
+
+    if (response.status === 401 && token) {
+      clearStoredToken()
+      notifyUnauthorized(message)
+    }
+
+    throw new ApiError(message, {
+      status: response.status,
+      details: payload?.errors,
+      kind: 'http',
+    })
   }
 
   if (!payload || typeof payload !== 'object') {
@@ -170,32 +184,4 @@ export async function apiRequest(
   }
 
   return payload
-}
-
-export function getApiErrorMessage(error, fallbackMessage) {
-  if (error?.name === 'AbortError') {
-    return ''
-  }
-
-  if (error instanceof ApiError) {
-    const firstFieldError = error.details[0]?.message
-
-    return firstFieldError || error.message || fallbackMessage
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message
-  }
-
-  return fallbackMessage
-}
-
-export function getApiErrorField(error) {
-  const field = error?.details?.[0]?.field
-
-  if (!field) {
-    return ''
-  }
-
-  return API_FIELD_ALIASES[field] ?? field
 }

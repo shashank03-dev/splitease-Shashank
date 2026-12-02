@@ -92,6 +92,12 @@
   border-color: #e3b6ae;
 }
 
+.notice--success {
+  color: var(--color-positive-strong);
+  background: var(--color-positive-soft);
+  border-color: #c2d6c9;
+}
+
 .notice__icon {
   flex-shrink: 0;
   margin-top: 1px;
@@ -153,73 +159,6 @@
 .notice__dismiss:hover {
   background: rgb(255 255 255 / 35%);
   opacity: 1;
-}
-
-/* ---------- Hand-drawn guidance ---------- */
-
-.hand-note {
-  position: absolute;
-  right: calc(100% + clamp(1rem, 2vw, 1.5rem));
-  z-index: 3;
-  width: clamp(11rem, 15vw, 14rem);
-  color: var(--color-primary);
-  text-align: right;
-  transform: rotate(-1.3deg);
-  transform-origin: right center;
-}
-
-.hand-note--group {
-  top: 0.65rem;
-}
-
-.hand-note--expenses {
-  bottom: 1.15rem;
-}
-
-.hand-note__kicker {
-  display: block;
-  font-size: 0.6rem;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.hand-note__copy {
-  margin-top: 0.22rem;
-  font-size: 0.76rem;
-  line-height: 1.45;
-  color: var(--color-ink-muted);
-  text-wrap: pretty;
-}
-
-.hand-note__arrow {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.hand-note__arrow--side {
-  position: absolute;
-  top: 2.1rem;
-  left: calc(100% + 0.25rem);
-  width: clamp(3rem, 3.6vw, 3.75rem);
-  height: auto;
-  overflow: visible;
-}
-
-.hand-note--expenses .hand-note__arrow--side {
-  top: 1.15rem;
-}
-
-.hand-note__arrow--down {
-  display: none;
-}
-
-.hand-note__stroke--echo {
-  opacity: 0.35;
 }
 
 /* ---------- Cards ---------- */
@@ -1283,40 +1222,6 @@
 }
 
 /* ---------- Responsive ---------- */
-
-@media (max-width: 1000px) {
-  .hand-note {
-    position: relative;
-    right: auto;
-    bottom: auto;
-    width: 100%;
-    max-width: 32rem;
-    margin-bottom: 0.55rem;
-    text-align: left;
-    transform: none;
-  }
-
-  .hand-note--group {
-    top: auto;
-  }
-
-  .hand-note--expenses {
-    bottom: auto;
-  }
-
-  .hand-note__arrow--side {
-    display: none;
-  }
-
-  .hand-note__arrow--down {
-    display: block;
-    width: 2.25rem;
-    height: auto;
-    margin-top: 0.2rem;
-    margin-right: 1.5rem;
-    margin-left: auto;
-  }
-}
 
 @media (max-width: 780px) {
   .expense-form__grid {

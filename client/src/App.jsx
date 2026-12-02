@@ -1,311 +1,201 @@
-import { useCallback, useMemo, useState } from 'react'
-import ExpenseManager from './components/ExpenseManager'
-import GroupManager from './components/GroupManager'
+import { useCallback, useEffect, useState } from 'react'
+import AuthScreen from './components/AuthScreen'
+import DataState from './components/DataState'
+import GroupPage from './components/GroupPage'
+import GroupsPage from './components/GroupsPage'
 import Header from './components/Header'
-import Notice from './components/Notice'
-import HandNote from './components/ui/HandNote'
-import {
-  AlertCircleIcon,
-  CheckIcon,
-  InfoIcon,
-} from './components/ui/Icons'
-import { useExpenses } from './hooks/useExpenses'
-import { usePeople } from './hooks/usePeople'
-import { withPayerNames } from './utils/apiMappers'
-import { MAX_GROUP_SIZE } from './utils/memberUtils'
+import { useAuth } from './hooks/useAuth'
+import { useGroups } from './hooks/useGroups'
+import { UNAUTHORIZED_EVENT } from './services/apiClient'
 
-export default function App() {
-  const {
-    people,
-    isLoading: isPeopleLoading,
-    hasLoaded: hasLoadedPeople,
-    loadError: peopleLoadError,
-    error: memberError,
-    isAdding: isAddingMember,
-    removingId,
-    addPerson,
-    removePerson,
-    clearError,
-    retry: retryPeople,
-  } = usePeople()
+const SELECTED_GROUP_KEY = 'splitease.selectedGroup'
 
+function readSelectedGroupId() {
+  try {
+    return globalThis.sessionStorage?.getItem(SELECTED_GROUP_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeSelectedGroupId(groupId) {
+  try {
+    if (groupId) {
+      globalThis.sessionStorage?.setItem(SELECTED_GROUP_KEY, groupId)
+    } else {
+      globalThis.sessionStorage?.removeItem(SELECTED_GROUP_KEY)
+    }
+  } catch {
+    // Selection persistence is a convenience; losing it only returns the user
+    // to the group list after a refresh.
+  }
+}
+
+function SplashScreen() {
+  return (
+    <div className="splash" role="status" aria-live="polite">
+      <span className="splash__mark" aria-hidden="true">
+        S
+      </span>
+      <p className="splash__title">SplitEasy</p>
+      <span className="data-state__spinner" aria-hidden="true" />
+      <p className="splash__copy">Restoring your session…</p>
+    </div>
+  )
+}
+
+function SiteFooter() {
+  return (
+    <footer className="site-footer">
+      <div className="container site-footer__inner">
+        <p className="site-footer__note">
+          Your groups and expenses are stored in MongoDB and scoped to your
+          account.
+        </p>
+        <p className="site-footer__meta">SplitEasy · equal splits, clearly.</p>
+      </div>
+    </footer>
+  )
+}
+
+/**
+ * Mounted only while authenticated, so every login starts with a fresh group
+ * list and no state from the previous account can flash on screen.
+ */
+function AuthenticatedApp({ user, onLogout }) {
   const {
-    expenses: apiExpenses,
-    canAddExpense,
-    isLoading: isExpensesLoading,
-    hasLoaded: hasLoadedExpenses,
-    loadError: expensesLoadError,
-    isAdding: isAddingExpense,
+    groups,
+    isLoading: isGroupsLoading,
+    hasLoaded: hasLoadedGroups,
+    loadError: groupsLoadError,
+    isCreating,
     deletingId,
-    addExpense,
-    removeExpense,
-    retry: retryExpenses,
-    refresh: refreshExpenses,
-  } = useExpenses(people)
+    addGroup,
+    removeGroup,
+    retry: retryGroups,
+  } = useGroups()
 
-  /**
-   * The API stores only paidBy. Names are joined from the loaded people list
-   * for display, so the two collections never keep conflicting copies.
-   */
-  const expenses = useMemo(
-    () => withPayerNames(apiExpenses, people),
-    [apiExpenses, people],
-  )
+  const [selectedGroupId, setSelectedGroupId] = useState(readSelectedGroupId)
+  const selectedGroup =
+    groups.find((group) => group.id === selectedGroupId) ?? null
+  const isOpeningSelectedGroup =
+    Boolean(selectedGroupId) && !hasLoadedGroups && !groupsLoadError
 
-  const [dismissedMessage, setDismissedMessage] = useState('')
-  const [isRetrying, setIsRetrying] = useState(false)
+  const closeGroup = useCallback(() => {
+    setSelectedGroupId('')
+    writeSelectedGroupId('')
+    globalThis.scrollTo?.({ top: 0, behavior: 'smooth' })
+  }, [])
 
-  const loadErrors = useMemo(
-    () =>
-      [...new Set([peopleLoadError, expensesLoadError].filter(Boolean))],
-    [expensesLoadError, peopleLoadError],
-  )
-  const noticeMessage = loadErrors.join(' ')
-  const showNotice =
-    noticeMessage !== '' && dismissedMessage !== noticeMessage
-  const isLoading = isPeopleLoading || isExpensesLoading
-  const hasApiError = loadErrors.length > 0
-  const isPeopleUnavailable = Boolean(peopleLoadError) && !hasLoadedPeople
-  const isExpensesUnavailable =
-    Boolean(expensesLoadError) && !hasLoadedExpenses
-  const isExpenseDataUnavailable =
-    isPeopleUnavailable || isExpensesUnavailable
-  const hasLoadedExpenseData = hasLoadedPeople && hasLoadedExpenses
-  const isExpenseDataLoading = isPeopleLoading || isExpensesLoading
-  const expenseDataError = expensesLoadError || peopleLoadError
+  const openGroup = useCallback((group) => {
+    setSelectedGroupId(group.id)
+    writeSelectedGroupId(group.id)
+    globalThis.scrollTo?.({ top: 0, behavior: 'smooth' })
+  }, [])
 
-  const expenseCountsByMember = useMemo(() => {
-    const counts = new Map()
+  useEffect(() => {
+    function clearSelectionOnExpiry() {
+      setSelectedGroupId('')
+      writeSelectedGroupId('')
+    }
 
-    expenses.forEach((expense) => {
-      counts.set(
-        expense.payerId,
-        (counts.get(expense.payerId) ?? 0) + 1,
+    globalThis.addEventListener?.(UNAUTHORIZED_EVENT, clearSelectionOnExpiry)
+
+    return () => {
+      globalThis.removeEventListener?.(
+        UNAUTHORIZED_EVENT,
+        clearSelectionOnExpiry,
       )
-    })
+    }
+  }, [])
 
-    return counts
-  }, [expenses])
+  const handleLogout = useCallback(() => {
+    setSelectedGroupId('')
+    writeSelectedGroupId('')
+    onLogout()
+  }, [onLogout])
 
-  /**
-   * Referential integrity: the API can cascade a person's expenses, but the
-   * Week 1 UI deliberately blocks removal until those expenses are deleted by
-   * hand. The API call then uses the real MongoDB id.
-   */
-  const handleRemoveMember = useCallback(
-    async (memberId) => {
-      const member = people.find((entry) => entry.id === memberId)
+  const handleDeleteGroup = useCallback(
+    async (group) => {
+      const result = await removeGroup(group.id)
 
-      if (!member) {
-        return { ok: false }
-      }
-
-      const linkedExpenseCount = expenses.filter(
-        (expense) => expense.payerId === memberId,
-      ).length
-
-      if (linkedExpenseCount > 0) {
-        return { ok: false, code: 'linked-expenses' }
-      }
-
-      const result = await removePerson(memberId)
-
-      if (result.ok) {
-        // A concurrent cascade on the server could also remove expenses, so
-        // re-read the collection after any person deletion.
-        await refreshExpenses()
+      if (result.ok && selectedGroupId === group.id) {
+        setSelectedGroupId('')
+        writeSelectedGroupId('')
       }
 
       return result
     },
-    [expenses, people, refreshExpenses, removePerson],
+    [removeGroup, selectedGroupId],
   )
-
-  async function handleRetry() {
-    setDismissedMessage('')
-    setIsRetrying(true)
-
-    try {
-      await Promise.all([retryPeople(), retryExpenses()])
-    } finally {
-      setIsRetrying(false)
-    }
-  }
-
-  function handleDismissNotice() {
-    setDismissedMessage(noticeMessage)
-  }
-
-  const memberCount = people.length
-  const hasExpenses = expenses.length > 0
-
-  let guide
-
-  if (peopleLoadError && !hasLoadedPeople) {
-    guide = {
-      target: 'group',
-      kicker: 'Offline',
-      copy: 'Start the SplitEasy API, then retry the group.',
-    }
-  } else if (expensesLoadError && !hasLoadedExpenses) {
-    guide = {
-      target: 'expenses',
-      kicker: 'Offline',
-      copy: 'The expense log could not be loaded. Try again.',
-    }
-  } else if (!hasLoadedPeople || !hasLoadedExpenses) {
-    guide = {
-      target: 'group',
-      kicker: 'Connecting',
-      copy: 'Loading your saved group from the API.',
-    }
-  } else if (memberCount === 0) {
-    guide = {
-      target: 'group',
-      kicker: 'Start here',
-      copy: 'Add two people to unlock expenses.',
-    }
-  } else if (memberCount === 1) {
-    guide = {
-      target: 'group',
-      kicker: 'One more',
-      copy: 'Add a second person to unlock the expense form.',
-    }
-  } else if (!hasExpenses) {
-    guide = {
-      target: 'expenses',
-      kicker: 'Next',
-      copy: 'Log what it was, how much, and who paid.',
-    }
-  } else {
-    guide = {
-      target: 'expenses',
-      kicker: 'Live totals',
-      copy: 'Delete any entry and every total updates instantly.',
-    }
-  }
-
-  let footerIcon = <CheckIcon size={14} />
-  let footerNote = 'Synced with the SplitEasy API — data is stored in MongoDB.'
-  let footerClass = ''
-
-  if (hasApiError) {
-    footerIcon = <AlertCircleIcon size={14} />
-    footerNote =
-      'The SplitEasy API is unavailable — changes cannot be saved right now.'
-    footerClass = ' site-footer__note--danger'
-  } else if (isLoading) {
-    footerIcon = <InfoIcon size={14} />
-    footerNote = 'Connecting to the SplitEasy API…'
-    footerClass = ' site-footer__note--loading'
-  }
 
   return (
     <div className="app-shell" id="top">
-      <a className="skip-link" href="#group">
-        Skip to group setup
+      <a className="skip-link" href="#main-content">
+        Skip to main content
       </a>
 
-      <Header />
+      <Header
+        user={user}
+        onLogout={handleLogout}
+        onHome={closeGroup}
+        showHome={Boolean(selectedGroup)}
+      />
 
-      <main className="container main" id="main-content">
-        {showNotice ? (
-          <Notice
-            message={noticeMessage}
-            tone="danger"
-            onDismiss={handleDismissNotice}
-            onRetry={handleRetry}
-            isRetrying={isRetrying}
+      {isOpeningSelectedGroup ? (
+        <main className="container opening-state" id="main-content">
+          <DataState
+            status="loading"
+            title="Opening your group…"
+            message="Restoring the ledger you had open."
           />
-        ) : null}
+        </main>
+      ) : selectedGroup ? (
+        <GroupPage
+          key={selectedGroup.id}
+          group={selectedGroup}
+          onBack={closeGroup}
+          onDeleteGroup={handleDeleteGroup}
+        />
+      ) : (
+        <GroupsPage
+          groups={groups}
+          isLoading={isGroupsLoading}
+          hasLoaded={hasLoadedGroups}
+          loadError={groupsLoadError}
+          isCreating={isCreating}
+          deletingId={deletingId}
+          onCreateGroup={addGroup}
+          onDeleteGroup={handleDeleteGroup}
+          onRetry={retryGroups}
+          onOpenGroup={openGroup}
+        />
+      )}
 
-        <div className="intro-grid">
-          <section className="intro" id="rules" aria-labelledby="page-heading">
-            <h1 className="intro__title" id="page-heading">
-              <span className="intro__title-sans">Let&rsquo;s</span>
-              <span className="intro__title-accent">
-                <span className="intro__title-big">split</span>{' '}
-                <span className="intro__title-small">among.</span>
-              </span>
-            </h1>
-
-            <p className="intro__copy">
-              Add two to six people you split expenses with.
-              <br />
-              Go on, split wisely.
-            </p>
-          </section>
-
-          <div className="management-stack">
-            <div className="card-block card-block--group">
-              {guide.target === 'group' ? (
-                <HandNote
-                  kicker={guide.kicker}
-                  className="hand-note--group"
-                >
-                  {guide.copy}
-                </HandNote>
-              ) : null}
-
-              <GroupManager
-                members={people}
-                expenseCountsByMember={expenseCountsByMember}
-                error={memberError}
-                isAtLimit={memberCount >= MAX_GROUP_SIZE}
-                remainingSlots={Math.max(MAX_GROUP_SIZE - memberCount, 0)}
-                isLoading={isPeopleLoading}
-                hasLoaded={hasLoadedPeople}
-                loadError={peopleLoadError}
-                isAdding={isAddingMember}
-                removingId={removingId}
-                isUnavailable={isPeopleUnavailable}
-                onAddMember={addPerson}
-                onRemoveMember={handleRemoveMember}
-                onClearError={clearError}
-                onRetry={retryPeople}
-              />
-            </div>
-
-            <div className="card-block card-block--expenses">
-              {guide.target === 'expenses' ? (
-                <HandNote
-                  kicker={guide.kicker}
-                  className="hand-note--expenses"
-                >
-                  {guide.copy}
-                </HandNote>
-              ) : null}
-
-              <ExpenseManager
-                members={people}
-                expenses={expenses}
-                canAddExpense={canAddExpense}
-                isLoading={isExpenseDataLoading}
-                hasLoaded={hasLoadedExpenseData}
-                loadError={expenseDataError}
-                isAdding={isAddingExpense}
-                deletingId={deletingId}
-                isUnavailable={isExpenseDataUnavailable}
-                onAddExpense={addExpense}
-                onDeleteExpense={removeExpense}
-                onRetry={async () => {
-                  await Promise.all([retryExpenses(), retryPeople()])
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      </main>
-
-      <footer className="site-footer">
-        <div className="container site-footer__inner">
-          <p className={`site-footer__note${footerClass}`}>
-            {footerIcon}
-            {footerNote}
-          </p>
-          <p className="site-footer__meta">SplitEasy · equal splits, clearly.</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
+}
+
+export default function App() {
+  const auth = useAuth()
+
+  if (auth.status === 'restoring') {
+    return <SplashScreen />
+  }
+
+  if (!auth.isAuthenticated) {
+    return (
+      <AuthScreen
+        onLogin={auth.login}
+        onRegister={auth.register}
+        isSubmitting={auth.isSubmitting}
+        error={auth.error}
+        notice={auth.notice}
+        onClearFeedback={auth.clearFeedback}
+      />
+    )
+  }
+
+  return <AuthenticatedApp user={auth.user} onLogout={auth.logout} />
 }

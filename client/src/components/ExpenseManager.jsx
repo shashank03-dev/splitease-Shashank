@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   calculateGroupBalances,
   calculateSettlements,
@@ -19,25 +19,31 @@ export default function ExpenseManager({
   hasLoaded,
   loadError,
   isAdding,
+  updatingId = null,
   deletingId,
-  isUnavailable,
   onAddExpense,
+  onUpdateExpense,
   onDeleteExpense,
   onRetry,
 }) {
   const [feedback, setFeedback] = useState(null)
+  const [editingExpense, setEditingExpense] = useState(null)
+  const formAnchorRef = useRef(null)
   const summary = calculateGroupBalances(members, expenses)
   const settlements = calculateSettlements(summary.balances)
   const showSettlementPlan = summary.canSplit && summary.expenseCount > 0
   const showExpenseLog = members.length > 0 || expenses.length > 0
   const showInitialLoading = isLoading && !hasLoaded
+  const isUnavailable = Boolean(loadError) && !hasLoaded
+  const isWorking =
+    isAdding || Boolean(updatingId) || Boolean(deletingId)
 
   useEffect(() => {
     if (!feedback) {
       return undefined
     }
 
-    const timer = window.setTimeout(() => setFeedback(null), 5000)
+    const timer = window.setTimeout(() => setFeedback(null), 6000)
 
     return () => window.clearTimeout(timer)
   }, [feedback])
@@ -46,7 +52,28 @@ export default function ExpenseManager({
     const result = await onAddExpense(input)
 
     if (result.ok) {
-      setFeedback(null)
+      setFeedback({
+        tone: 'success',
+        message: `“${result.expense.description}” was added to the ledger.`,
+      })
+    }
+
+    return result
+  }
+
+  async function handleUpdateExpense(input) {
+    if (!editingExpense) {
+      return { ok: false, field: 'form', message: 'Nothing is being edited.' }
+    }
+
+    const result = await onUpdateExpense(editingExpense.id, input)
+
+    if (result.ok) {
+      setFeedback({
+        tone: 'success',
+        message: `“${result.expense.description}” was updated.`,
+      })
+      setEditingExpense(null)
     }
 
     return result
@@ -56,6 +83,10 @@ export default function ExpenseManager({
     const result = await onDeleteExpense(expense.id)
 
     if (result.ok) {
+      if (editingExpense?.id === expense.id) {
+        setEditingExpense(null)
+      }
+
       setFeedback({
         tone: 'success',
         message: `Deleted “${expense.description}” (${formatExpenseAmount(
@@ -74,20 +105,33 @@ export default function ExpenseManager({
     return result
   }
 
+  function handleEditExpense(expense) {
+    setEditingExpense(expense)
+    setFeedback(null)
+
+    window.requestAnimationFrame(() => {
+      formAnchorRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      })
+    })
+  }
+
   let statusLabel = canAddExpense ? 'Open' : 'Locked'
   if (showInitialLoading) statusLabel = 'Loading'
   else if (isUnavailable) statusLabel = 'Offline'
+  else if (editingExpense) statusLabel = 'Editing'
 
   return (
     <section
       className="expense-card"
       id="expenses"
       aria-labelledby="expenses-heading"
-      aria-busy={showInitialLoading || isAdding || Boolean(deletingId)}
+      aria-busy={showInitialLoading || isWorking}
     >
       <div className="card-header">
         <div className="card-header__titles">
-          <span className="card-header__step">Step 2</span>
+          <span className="card-header__step">Expense ledger</span>
           <h2 id="expenses-heading">Expenses</h2>
         </div>
 
@@ -112,13 +156,20 @@ export default function ExpenseManager({
         </div>
       </div>
 
-      <ExpenseForm
-        members={members}
-        canAddExpense={canAddExpense}
-        isBusy={showInitialLoading || isUnavailable}
-        isAdding={isAdding}
-        onAddExpense={handleAddExpense}
-      />
+      <div ref={formAnchorRef}>
+        <ExpenseForm
+          key={editingExpense?.id ?? 'new'}
+          members={members}
+          canAddExpense={canAddExpense}
+          isBusy={showInitialLoading || isUnavailable}
+          isAdding={isAdding}
+          updating={Boolean(updatingId)}
+          expense={editingExpense}
+          onAddExpense={handleAddExpense}
+          onUpdateExpense={handleUpdateExpense}
+          onCancelEdit={() => setEditingExpense(null)}
+        />
+      </div>
 
       <div className="card-divider" />
 
@@ -126,7 +177,7 @@ export default function ExpenseManager({
         <DataState
           status="loading"
           title="Loading expenses…"
-          message="Fetching your saved expense log from the SplitEasy API."
+          message="Fetching this group’s expense log from the SplitEasy API."
         />
       ) : isUnavailable ? (
         <DataState
@@ -162,7 +213,10 @@ export default function ExpenseManager({
               <ExpenseList
                 expenses={expenses}
                 canAddExpense={canAddExpense}
+                editingId={editingExpense?.id ?? null}
+                updatingId={updatingId}
                 deletingId={deletingId}
+                onEditExpense={handleEditExpense}
                 onDeleteExpense={handleDeleteExpense}
               />
             </>

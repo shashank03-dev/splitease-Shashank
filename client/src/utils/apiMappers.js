@@ -1,10 +1,9 @@
-import { ApiError } from '../services/apiClient.js'
+import { ApiError } from '../services/apiError.js'
 
 /**
- * The API is the source of truth, but its documents use MongoDB field names.
- * These small, pure mappers translate once at the network boundary so every
- * existing component and balance utility keeps its stable { id, payerId }
- * shape. No second copy of the data is stored anywhere.
+ * MongoDB documents become small UI shapes at the network boundary. Every
+ * component and balance utility below this layer works with ids and payer
+ * names, never raw database fields.
  */
 
 function invalidRecord(resource) {
@@ -18,51 +17,69 @@ function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function mapPerson(rawPerson) {
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
+export function mapUser(rawUser) {
   if (
-    !isRecord(rawPerson) ||
-    typeof rawPerson._id !== 'string' ||
-    rawPerson._id.trim() === '' ||
-    typeof rawPerson.name !== 'string' ||
-    rawPerson.name.trim() === ''
+    !isRecord(rawUser) ||
+    !isNonEmptyString(rawUser._id) ||
+    !isNonEmptyString(rawUser.name) ||
+    !isNonEmptyString(rawUser.email)
   ) {
-    throw invalidRecord('person')
+    throw invalidRecord('user')
   }
 
   return {
-    // Keep the real MongoDB _id. It is the id sent to DELETE endpoints and
-    // used as the React key, so no client-generated ids can drift from Mongo.
-    id: rawPerson._id,
-    name: rawPerson.name.trim(),
+    id: rawUser._id,
+    name: rawUser.name.trim(),
+    email: rawUser.email.trim().toLowerCase(),
   }
 }
 
-export function mapPeople(rawPeople) {
-  if (!Array.isArray(rawPeople)) {
-    throw invalidRecord('people collection')
+export function mapGroup(rawGroup) {
+  if (
+    !isRecord(rawGroup) ||
+    !isNonEmptyString(rawGroup._id) ||
+    !isNonEmptyString(rawGroup.name) ||
+    !Array.isArray(rawGroup.members) ||
+    rawGroup.members.length === 0 ||
+    !rawGroup.members.every(isNonEmptyString)
+  ) {
+    throw invalidRecord('group')
   }
 
-  return rawPeople.map(mapPerson)
+  return {
+    id: rawGroup._id,
+    name: rawGroup.name.trim(),
+    // Member ids are their names because the API stores embedded member names,
+    // not a separate collection. Names are unique within a group.
+    members: rawGroup.members.map((member) => ({
+      id: member,
+      name: member,
+    })),
+    createdAt:
+      typeof rawGroup.createdAt === 'string' ? rawGroup.createdAt : null,
+  }
+}
+
+export function mapGroups(rawGroups) {
+  if (!Array.isArray(rawGroups)) {
+    throw invalidRecord('group collection')
+  }
+
+  return rawGroups.map(mapGroup)
 }
 
 export function mapExpense(rawExpense) {
-  if (!isRecord(rawExpense) || typeof rawExpense._id !== 'string') {
-    throw invalidRecord('expense')
-  }
-
-  const payerId =
-    typeof rawExpense.paidBy === 'string'
-      ? rawExpense.paidBy
-      : rawExpense.paidBy?._id
-
   if (
-    rawExpense._id.trim() === '' ||
-    typeof rawExpense.description !== 'string' ||
-    rawExpense.description.trim() === '' ||
+    !isRecord(rawExpense) ||
+    !isNonEmptyString(rawExpense._id) ||
+    !isNonEmptyString(rawExpense.description) ||
     typeof rawExpense.amount !== 'number' ||
     !Number.isFinite(rawExpense.amount) ||
-    typeof payerId !== 'string' ||
-    payerId.trim() === ''
+    !isNonEmptyString(rawExpense.paidBy)
   ) {
     throw invalidRecord('expense')
   }
@@ -71,7 +88,10 @@ export function mapExpense(rawExpense) {
     id: rawExpense._id,
     description: rawExpense.description,
     amount: rawExpense.amount,
-    payerId,
+    // The group API stores the canonical member name in paidBy. Keeping both
+    // fields lets the existing balance utilities stay unchanged.
+    payerId: rawExpense.paidBy,
+    payerName: rawExpense.paidBy,
     date: typeof rawExpense.date === 'string' ? rawExpense.date : null,
     createdAt:
       typeof rawExpense.createdAt === 'string' ? rawExpense.createdAt : null,
@@ -84,24 +104,4 @@ export function mapExpenses(rawExpenses) {
   }
 
   return rawExpenses.map(mapExpense)
-}
-
-/** Case-insensitive alphabetical order, matching the API's people sort. */
-export function sortPeopleByName(people) {
-  return [...people].sort((left, right) =>
-    left.name.localeCompare(right.name, 'en', { sensitivity: 'base' }),
-  )
-}
-
-/**
- * Joins the two API collections for display. The relationship remains payerId;
- * payerName is derived on every render and is never persisted separately.
- */
-export function withPayerNames(expenses, people) {
-  const namesById = new Map(people.map((person) => [person.id, person.name]))
-
-  return expenses.map((expense) => ({
-    ...expense,
-    payerName: namesById.get(expense.payerId) ?? 'Unknown member',
-  }))
 }

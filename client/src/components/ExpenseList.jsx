@@ -1,12 +1,16 @@
 import { useEffect, useId, useRef } from 'react'
+import { formatExpenseDate } from '../utils/dateUtils'
 import { formatExpenseAmount } from '../utils/expenseUtils'
 import { getInitials } from '../utils/memberUtils'
-import { ReceiptIcon, TrashIcon } from './ui/Icons'
+import { EditIcon, ReceiptIcon, TrashIcon } from './ui/Icons'
 
 export default function ExpenseList({
   expenses,
   canAddExpense,
+  editingId = null,
+  updatingId = null,
   deletingId = null,
+  onEditExpense,
   onDeleteExpense,
 }) {
   const headingId = useId()
@@ -41,7 +45,7 @@ export default function ExpenseList({
   }, [deletingId, expenses])
 
   async function handleDelete(expense, index) {
-    if (deletingId) {
+    if (deletingId || updatingId) {
       return
     }
 
@@ -56,6 +60,8 @@ export default function ExpenseList({
       pendingFocusRef.current = null
     }
   }
+
+  const isBusy = Boolean(deletingId || updatingId)
 
   return (
     <section className="expense-log" aria-labelledby={headingId}>
@@ -87,12 +93,23 @@ export default function ExpenseList({
           {expenses.map((expense, index) => {
             const formattedAmount = formatExpenseAmount(expense.amount)
             const isDeleting = deletingId === expense.id
+            const isUpdating = updatingId === expense.id
+            const isEditing = editingId === expense.id
+            const expenseDate = formatExpenseDate(
+              expense.date ?? expense.createdAt,
+            )
             const deleteLabel = isDeleting
               ? `Deleting ${expense.description}, ${formattedAmount}`
               : `Delete ${expense.description}, ${formattedAmount}`
+            const editLabel = isUpdating
+              ? `Saving ${expense.description}`
+              : `Edit ${expense.description}, ${formattedAmount}`
 
             return (
-              <li className="expense" key={expense.id}>
+              <li
+                className={`expense${isEditing ? ' expense--editing' : ''}`}
+                key={expense.id}
+              >
                 <span className="avatar" aria-hidden="true">
                   {getInitials(expense.payerName)}
                 </span>
@@ -106,32 +123,50 @@ export default function ExpenseList({
                   </span>
                   <span className="expense__payer">
                     Paid by {expense.payerName}
+                    {expenseDate ? ` · ${expenseDate}` : ''}
                   </span>
                 </span>
 
                 <span className="expense__amount">{formattedAmount}</span>
 
-                <button
-                  ref={(node) => {
-                    if (node) {
-                      deleteButtonRefs.current.set(expense.id, node)
-                    } else {
-                      deleteButtonRefs.current.delete(expense.id)
-                    }
-                  }}
-                  className="expense__delete"
-                  type="button"
-                  onClick={() => handleDelete(expense, index)}
-                  aria-label={deleteLabel}
-                  aria-busy={isDeleting}
-                  disabled={Boolean(deletingId)}
-                  title={deleteLabel}
-                >
-                  <TrashIcon size={15} />
-                  <span className="expense__delete-label">
-                    {isDeleting ? 'Deleting' : 'Delete'}
-                  </span>
-                </button>
+                <span className="expense__actions">
+                  <button
+                    className="expense__edit"
+                    type="button"
+                    onClick={() => onEditExpense(expense)}
+                    aria-label={editLabel}
+                    aria-busy={isUpdating}
+                    disabled={isBusy}
+                    title={editLabel}
+                  >
+                    <EditIcon size={15} />
+                    <span className="expense__action-label">
+                      {isUpdating ? 'Saving' : 'Edit'}
+                    </span>
+                  </button>
+
+                  <button
+                    ref={(node) => {
+                      if (node) {
+                        deleteButtonRefs.current.set(expense.id, node)
+                      } else {
+                        deleteButtonRefs.current.delete(expense.id)
+                      }
+                    }}
+                    className="expense__delete"
+                    type="button"
+                    onClick={() => handleDelete(expense, index)}
+                    aria-label={deleteLabel}
+                    aria-busy={isDeleting}
+                    disabled={isBusy}
+                    title={deleteLabel}
+                  >
+                    <TrashIcon size={15} />
+                    <span className="expense__action-label">
+                      {isDeleting ? 'Deleting' : 'Delete'}
+                    </span>
+                  </button>
+                </span>
               </li>
             )
           })}

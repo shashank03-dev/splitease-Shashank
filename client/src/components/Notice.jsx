@@ -1,5 +1,6 @@
 import {
   AlertCircleIcon,
+  CheckIcon,
   InfoIcon,
   XIcon,
 } from './ui/Icons'
@@ -21,11 +22,14 @@ export default function Notice({
   }
 
   const isDanger = tone === 'danger'
-  const Icon = isDanger ? AlertCircleIcon : InfoIcon
+  const isSuccess = tone === 'success'
+  const Icon = isDanger ? AlertCircleIcon : isSuccess ? CheckIcon : InfoIcon
 
   return (
     <div
-      className={`notice${isDanger ? ' notice--danger' : ''}`}
+      className={`notice${isDanger ? ' notice--danger' : ''}${
+        isSuccess ? ' notice--success' : ''
+      }`}
       role={isDanger ? 'alert' : 'status'}
     >
       <Icon className="notice__icon" size={18} />

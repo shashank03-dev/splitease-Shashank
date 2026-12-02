@@ -2,30 +2,56 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   mapExpense,
-  mapPeople,
-  mapPerson,
-  sortPeopleByName,
-  withPayerNames,
+  mapExpenses,
+  mapGroup,
+  mapGroups,
+  mapUser,
 } from '../src/utils/apiMappers.js'
 
-test('maps a Mongo person document to the UI shape', () => {
+test('maps a safe API user without exposing extra fields', () => {
   assert.deepEqual(
-    mapPerson({
+    mapUser({
       _id: '66c8f1a2b3c4d5e6f7890abc',
-      name: '  Aman  ',
+      name: '  Shashank  ',
+      email: '  SHASHANK@Example.com ',
       createdAt: '2026-11-25T10:00:00.000Z',
     }),
-    { id: '66c8f1a2b3c4d5e6f7890abc', name: 'Aman' },
+    {
+      id: '66c8f1a2b3c4d5e6f7890abc',
+      name: 'Shashank',
+      email: 'shashank@example.com',
+    },
   )
 })
 
-test('maps an expense and keeps the MongoDB ids', () => {
+test('maps a group and its embedded member names', () => {
+  assert.deepEqual(
+    mapGroup({
+      _id: '66c8f1a2b3c4d5e6f7890aaa',
+      name: '  Goa Trip  ',
+      members: ['Shashank', 'Riya'],
+      owner: '66c8f1a2b3c4d5e6f7890abc',
+      createdAt: '2026-11-25T10:00:00.000Z',
+    }),
+    {
+      id: '66c8f1a2b3c4d5e6f7890aaa',
+      name: 'Goa Trip',
+      members: [
+        { id: 'Shashank', name: 'Shashank' },
+        { id: 'Riya', name: 'Riya' },
+      ],
+      createdAt: '2026-11-25T10:00:00.000Z',
+    },
+  )
+})
+
+test('maps an expense and keeps the group member name as the payer id', () => {
   assert.deepEqual(
     mapExpense({
       _id: '66c8f1a2b3c4d5e6f7890def',
       description: 'Dinner',
       amount: 1200,
-      paidBy: '66c8f1a2b3c4d5e6f7890abc',
+      paidBy: 'Riya',
       date: '2026-11-25T10:00:00.000Z',
       createdAt: '2026-11-25T10:00:00.000Z',
     }),
@@ -33,61 +59,24 @@ test('maps an expense and keeps the MongoDB ids', () => {
       id: '66c8f1a2b3c4d5e6f7890def',
       description: 'Dinner',
       amount: 1200,
-      payerId: '66c8f1a2b3c4d5e6f7890abc',
+      payerId: 'Riya',
+      payerName: 'Riya',
       date: '2026-11-25T10:00:00.000Z',
       createdAt: '2026-11-25T10:00:00.000Z',
     },
   )
 })
 
-test('accepts a populated paidBy object without storing a second name copy', () => {
-  const expense = mapExpense({
-    _id: '66c8f1a2b3c4d5e6f7890def',
-    description: 'Cab',
-    amount: 399.75,
-    paidBy: { _id: '66c8f1a2b3c4d5e6f7890abc', name: 'Aman' },
-  })
-
-  assert.equal(expense.payerId, '66c8f1a2b3c4d5e6f7890abc')
-  assert.equal('payerName' in expense, false)
-})
-
 test('rejects malformed API records instead of rendering them', () => {
-  assert.throws(() => mapPerson({ name: 'No id' }), /invalid person record/)
+  assert.throws(() => mapUser({ name: 'No id' }), /invalid user record/)
+  assert.throws(
+    () => mapGroup({ _id: 'g1', name: 'Trip', members: [] }),
+    /invalid group record/,
+  )
   assert.throws(
     () => mapExpense({ _id: 'e1', description: 'Tea', amount: '10' }),
     /invalid expense record/,
   )
-  assert.throws(() => mapPeople({ data: [] }), /invalid people collection/)
-})
-
-test('joins payer names from current people without persisting them', () => {
-  const people = [
-    { id: 'person-1', name: 'Aman' },
-    { id: 'person-2', name: 'Riya' },
-  ]
-  const expenses = [
-    { id: 'expense-1', description: 'Dinner', amount: 300, payerId: 'person-1' },
-    { id: 'expense-2', description: 'Cab', amount: 100, payerId: 'gone' },
-  ]
-
-  assert.deepEqual(
-    withPayerNames(expenses, people).map(({ payerName }) => payerName),
-    ['Aman', 'Unknown member'],
-  )
-  assert.equal('payerName' in expenses[0], false)
-})
-
-test('sorts people case-insensitively without mutating the input', () => {
-  const people = [
-    { id: '2', name: 'Zara' },
-    { id: '1', name: 'aman' },
-    { id: '3', name: 'Riya' },
-  ]
-
-  assert.deepEqual(
-    sortPeopleByName(people).map(({ name }) => name),
-    ['aman', 'Riya', 'Zara'],
-  )
-  assert.equal(people[0].name, 'Zara')
+  assert.throws(() => mapGroups({ data: [] }), /invalid group collection/)
+  assert.throws(() => mapExpenses(null), /invalid expense collection/)
 })

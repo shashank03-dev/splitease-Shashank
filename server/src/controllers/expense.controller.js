@@ -12,6 +12,10 @@ function hasAtMostTwoDecimalPlaces(value) {
   return Math.abs(value * 100 - Math.round(value * 100)) < 1e-6
 }
 
+function normalizeDescription(value) {
+  return value.trim().replace(/\s+/g, ' ')
+}
+
 function validateExpenseBody(body) {
   const input = body && typeof body === 'object' ? body : {}
   const errors = []
@@ -29,13 +33,15 @@ function validateExpenseBody(body) {
       field: 'description',
       message: 'Description is required.',
     })
-  } else if (input.description.trim().length > MAX_DESCRIPTION_LENGTH) {
+  } else if (
+    normalizeDescription(input.description).length > MAX_DESCRIPTION_LENGTH
+  ) {
     errors.push({
       field: 'description',
       message: `Description must be at most ${MAX_DESCRIPTION_LENGTH} characters.`,
     })
   } else {
-    description = input.description.trim()
+    description = normalizeDescription(input.description)
   }
 
   if (typeof input.amount !== 'number' || !Number.isFinite(input.amount)) {

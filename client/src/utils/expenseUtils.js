@@ -1,4 +1,4 @@
-export const MAX_EXPENSE_DESCRIPTION_LENGTH = 60
+export const MAX_EXPENSE_DESCRIPTION_LENGTH = 200
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/
 

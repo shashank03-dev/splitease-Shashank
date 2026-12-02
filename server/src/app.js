@@ -1,5 +1,6 @@
 import cors from 'cors'
 import express from 'express'
+import { rateLimit } from 'express-rate-limit'
 import { env } from './config/env.js'
 import { ensureDatabase } from './middleware/ensureDatabase.js'
 import { errorHandler } from './middleware/errorHandler.js'
@@ -12,6 +13,22 @@ const app = express()
 
 // Do not advertise the framework in response headers.
 app.disable('x-powered-by')
+
+// Vercel terminates TLS in front of the serverless function. Trust exactly one
+// proxy hop so rate limiting sees the client address, not the platform proxy.
+if (env.nodeEnv === 'production') {
+  app.set('trust proxy', 1)
+}
+
+// JSON responses can contain private account and expense data. Never allow a
+// browser, proxy, or CDN to cache them.
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  res.set('X-Content-Type-Options', 'nosniff')
+  res.set('X-Frame-Options', 'DENY')
+  res.set('Referrer-Policy', 'no-referrer')
+  next()
+})
 
 const corsOptions = {
   origin(origin, callback) {
@@ -28,6 +45,20 @@ const corsOptions = {
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }
+
+// Authentication is the most valuable endpoint to brute-force. This in-memory
+// limiter protects each warm serverless instance; it is deliberately not
+// presented as a replacement for a distributed production rate limiter.
+const authRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many authentication attempts. Please wait and try again.',
+  },
+})
 
 // Order matters: CORS and body parsing run before any route, and the database
 // check runs before any handler that reads or writes data.
@@ -46,7 +77,7 @@ app.get('/', (req, res) => {
 })
 
 app.use('/api/health', healthRoutes)
-app.use('/api/auth', authRoutes)
+app.use('/api/auth', authRateLimiter, authRoutes)
 app.use('/api/groups', groupRoutes)
 
 // Unknown routes and thrown errors are handled in one place.

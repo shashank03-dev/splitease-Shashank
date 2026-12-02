@@ -11,11 +11,19 @@ export default function ExpenseForm({
   canAddExpense,
   isBusy = false,
   isAdding = false,
+  updating = false,
+  expense = null,
   onAddExpense,
+  onUpdateExpense,
+  onCancelEdit,
 }) {
-  const [description, setDescription] = useState('')
-  const [amount, setAmount] = useState('')
-  const [payerId, setPayerId] = useState('')
+  const [description, setDescription] = useState(
+    expense?.description ?? '',
+  )
+  const [amount, setAmount] = useState(
+    expense ? String(expense.amount) : '',
+  )
+  const [payerId, setPayerId] = useState(expense?.payerId ?? '')
   const [error, setError] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -28,10 +36,11 @@ export default function ExpenseForm({
   const hintId = useId()
   const errorId = useId()
 
+  const isEditing = Boolean(expense)
   const selectedPayerId = members.some((member) => member.id === payerId)
     ? payerId
     : ''
-  const isWorking = isAdding || isSubmitting
+  const isWorking = isAdding || updating || isSubmitting
   const isDisabled = !canAddExpense || isBusy || isWorking
 
   function clearError() {
@@ -64,31 +73,36 @@ export default function ExpenseForm({
     setIsSubmitting(true)
 
     try {
-      const result = await onAddExpense({
+      const handler = isEditing ? onUpdateExpense : onAddExpense
+      const result = await handler({
         description,
         amount,
         payerId: selectedPayerId,
       })
 
       if (result?.ok) {
-        setDescription('')
-        setAmount('')
-        setPayerId('')
         setError(null)
-        descriptionRef.current?.focus()
+
+        if (!isEditing) {
+          setDescription('')
+          setAmount('')
+          setPayerId('')
+          descriptionRef.current?.focus()
+        }
+
         return
       }
 
       setError({
         field: result?.field ?? 'form',
-        message: result?.message || 'Could not add this expense.',
+        message: result?.message || 'Could not save this expense.',
       })
       focusField(result?.field)
     } catch {
       setError({
         field: 'form',
         message:
-          'Could not add this expense. Check the API connection and try again.',
+          'Could not save this expense. Check the API connection and try again.',
       })
     } finally {
       setIsSubmitting(false)
@@ -99,7 +113,9 @@ export default function ExpenseForm({
   const amountDescribedBy =
     [hintId, errorIdFor('amount')].filter(Boolean).join(' ') || undefined
 
-  let hint = 'Amounts support up to two decimals.'
+  let hint = isEditing
+    ? 'Saving replaces the description, amount and payer.'
+    : 'Amounts support up to two decimals.'
 
   if (isBusy) {
     hint = 'Waiting for the API before accepting expenses.'
@@ -107,20 +123,30 @@ export default function ExpenseForm({
     hint = 'Add two members to start logging expenses.'
   }
 
-  let buttonLabel = 'Add'
+  let buttonLabel = isEditing ? 'Save changes' : 'Add'
+
   if (!canAddExpense) {
     buttonLabel = 'Locked'
   } else if (isWorking) {
-    buttonLabel = 'Adding…'
+    buttonLabel = isEditing ? 'Saving…' : 'Adding…'
   }
 
   return (
     <form
-      className="expense-form"
+      className={`expense-form${isEditing ? ' expense-form--editing' : ''}`}
       onSubmit={handleSubmit}
       noValidate
       aria-busy={isWorking}
     >
+      {isEditing ? (
+        <div className="expense-form__editing">
+          <span className="pill pill--editing">Editing</span>
+          <p>
+            Updating <strong>{expense.description}</strong>
+          </p>
+        </div>
+      ) : null}
+
       <div className="expense-form__grid">
         <div className="expense-form__field expense-form__field--description">
           <label className="field-label" htmlFor={descriptionId}>
@@ -215,14 +241,29 @@ export default function ExpenseForm({
           </div>
         </div>
 
-        <button
-          className="button button--primary expense-form__submit"
-          type="submit"
-          disabled={isDisabled}
-        >
-          {canAddExpense && !isWorking ? <PlusIcon size={16} /> : null}
-          {buttonLabel}
-        </button>
+        <div className="expense-form__actions">
+          <button
+            className="button button--primary expense-form__submit"
+            type="submit"
+            disabled={isDisabled}
+          >
+            {canAddExpense && !isWorking && !isEditing ? (
+              <PlusIcon size={16} />
+            ) : null}
+            {buttonLabel}
+          </button>
+
+          {isEditing ? (
+            <button
+              className="button button--ghost"
+              type="button"
+              onClick={onCancelEdit}
+              disabled={isWorking}
+            >
+              Cancel
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div className="expense-form__meta">

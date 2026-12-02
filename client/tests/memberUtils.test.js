@@ -1,16 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  MAX_NAME_LENGTH,
   getInitials,
+  MAX_GROUP_SIZE,
+  MAX_MEMBER_NAME_LENGTH,
   normalizeName,
-  validateMemberName,
+  validateGroupForm,
 } from '../src/utils/memberUtils.js'
-
-const members = [
-  { id: 'aman', name: 'Aman' },
-  { id: 'riya', name: 'Riya' },
-]
 
 test('normalizes repeated and surrounding whitespace in member names', () => {
   assert.equal(normalizeName('  Aman   Kumar  '), 'Aman Kumar')
@@ -18,37 +14,56 @@ test('normalizes repeated and surrounding whitespace in member names', () => {
   assert.equal(normalizeName(undefined), '')
 })
 
-test('rejects empty and whitespace-only member names', () => {
-  assert.deepEqual(validateMemberName('', members), {
-    ok: false,
-    message: 'Enter a name.',
-  })
-  assert.deepEqual(validateMemberName('   ', members), {
-    ok: false,
-    message: 'Enter a name.',
-  })
+test('accepts a valid group and returns normalized values', () => {
+  assert.deepEqual(
+    validateGroupForm({
+      name: '  Goa   Trip ',
+      members: [' Shashank ', 'Riya'],
+    }),
+    {
+      ok: true,
+      values: {
+        name: 'Goa Trip',
+        members: ['Shashank', 'Riya'],
+      },
+    },
+  )
 })
 
-test('rejects duplicate member names regardless of case or extra spaces', () => {
-  assert.deepEqual(validateMemberName(' AMAN ', members), {
-    ok: false,
-    message: 'AMAN is already in the group.',
-  })
-  assert.equal(validateMemberName('  riya  ', members).ok, false)
-})
-
-test('rejects names longer than the maximum', () => {
-  const result = validateMemberName('a'.repeat(MAX_NAME_LENGTH + 1), members)
+test('rejects an empty group name', () => {
+  const result = validateGroupForm({ name: '   ', members: ['A', 'B'] })
 
   assert.equal(result.ok, false)
-  assert.match(result.message, /32 characters or fewer/)
+  assert.equal(result.field, 'name')
 })
 
-test('accepts a unique name and returns the normalized value', () => {
-  assert.deepEqual(validateMemberName('  Karan   Mehta ', members), {
-    ok: true,
-    name: 'Karan Mehta',
+test('rejects too few, too many, blank, duplicate and overlong members', () => {
+  assert.equal(
+    validateGroupForm({ name: 'Trip', members: ['A'] }).field,
+    'members',
+  )
+
+  const tooMany = Array.from({ length: MAX_GROUP_SIZE + 1 }, (_, index) =>
+    `Person ${index}`,
+  )
+  assert.equal(validateGroupForm({ name: 'Trip', members: tooMany }).ok, false)
+
+  const blank = validateGroupForm({ name: 'Trip', members: ['A', '  '] })
+  assert.equal(blank.ok, false)
+  assert.equal(blank.memberIndex, 1)
+
+  const duplicate = validateGroupForm({
+    name: 'Trip',
+    members: ['Riya', ' RIYA '],
   })
+  assert.equal(duplicate.ok, false)
+  assert.match(duplicate.message, /appears twice/)
+
+  const overlong = validateGroupForm({
+    name: 'Trip',
+    members: ['A', 'a'.repeat(MAX_MEMBER_NAME_LENGTH + 1)],
+  })
+  assert.equal(overlong.ok, false)
 })
 
 test('derives initials for one, two, and many-word names', () => {
