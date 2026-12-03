@@ -44,6 +44,9 @@ const corsOptions = {
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+  // Browsers cache a successful preflight for this long, so repeat requests
+  // to the same endpoint skip the extra OPTIONS round trip.
+  maxAge: 86_400,
 }
 
 // Authentication is the most valuable endpoint to brute-force. This in-memory
