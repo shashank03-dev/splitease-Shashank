@@ -112,6 +112,26 @@ export function LockIcon(props) {
   )
 }
 
+export function EyeIcon(props) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+      <circle cx="12" cy="12" r="2.8" />
+    </SvgIcon>
+  )
+}
+
+export function EyeOffIcon(props) {
+  return (
+    <SvgIcon {...props}>
+      <path d="m3 3 18 18" />
+      <path d="M10.6 6.2A9.9 9.9 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.8" />
+      <path d="M6.1 6.1A17 17 0 0 0 2.5 12s3.5 6 9.5 6a9.7 9.7 0 0 0 4.3-1" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    </SvgIcon>
+  )
+}
+
 export function UsersIcon(props) {
   return (
     <SvgIcon {...props}>

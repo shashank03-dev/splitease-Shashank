@@ -4,7 +4,12 @@ import {
   MIN_PASSWORD_LENGTH,
 } from '../utils/authUtils'
 import Notice from './Notice'
-import { AlertCircleIcon, LogoMark } from './ui/Icons'
+import {
+  AlertCircleIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LogoMark,
+} from './ui/Icons'
 
 function FieldError({ id, message }) {
   if (!message) {
@@ -32,33 +37,57 @@ function AuthField({
   error,
   disabled,
   inputRef,
+  revealable = false,
 }) {
+  const [isRevealed, setIsRevealed] = useState(false)
   const errorId = `${id}-error`
   const hintId = `${id}-hint`
   const describedBy = [hint ? hintId : null, error ? errorId : null]
     .filter(Boolean)
     .join(' ')
+  const revealLabel = `${isRevealed ? 'Hide' : 'Show'} ${label.toLowerCase()}`
+
+  const input = (
+    <input
+      ref={inputRef}
+      id={id}
+      className={`text-input${error ? ' text-input--error' : ''}`}
+      type={revealable ? (isRevealed ? 'text' : 'password') : type}
+      value={value}
+      onChange={onChange}
+      autoComplete={autoComplete}
+      placeholder={placeholder}
+      maxLength={maxLength}
+      required
+      disabled={disabled}
+      aria-invalid={Boolean(error) || undefined}
+      aria-describedby={describedBy || undefined}
+    />
+  )
 
   return (
     <div className="auth-field">
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
-      <input
-        ref={inputRef}
-        id={id}
-        className={`text-input${error ? ' text-input--error' : ''}`}
-        type={type}
-        value={value}
-        onChange={onChange}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        maxLength={maxLength}
-        required
-        disabled={disabled}
-        aria-invalid={Boolean(error) || undefined}
-        aria-describedby={describedBy || undefined}
-      />
+      {revealable ? (
+        <div className="password-field">
+          {input}
+          <button
+            className="password-toggle"
+            type="button"
+            onClick={() => setIsRevealed((current) => !current)}
+            aria-label={revealLabel}
+            aria-controls={id}
+            title={revealLabel}
+            disabled={disabled}
+          >
+            {isRevealed ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+          </button>
+        </div>
+      ) : (
+        input
+      )}
       {hint ? (
         <p className="field-hint" id={hintId}>
           {hint}
@@ -259,6 +288,7 @@ export default function AuthScreen({
                   placeholder="Your password"
                   error={fieldMessage('password')}
                   disabled={isSubmitting}
+                  revealable
                 />
 
                 <button
@@ -306,6 +336,7 @@ export default function AuthScreen({
                   hint={`Use ${MIN_PASSWORD_LENGTH}–72 characters.`}
                   error={fieldMessage('password')}
                   disabled={isSubmitting}
+                  revealable
                 />
 
                 <AuthField
@@ -318,6 +349,7 @@ export default function AuthScreen({
                   placeholder="Repeat your password"
                   error={fieldMessage('confirmPassword')}
                   disabled={isSubmitting}
+                  revealable
                 />
 
                 <button
