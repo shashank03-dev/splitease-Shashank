@@ -10,7 +10,9 @@
   },
   "scripts": {
     "dev": "node --watch src/start.js",
-    "start": "node src/start.js"
+    "start": "node src/start.js",
+    "test": "node --test",
+    "test:settlements": "node --test tests/settlement.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
