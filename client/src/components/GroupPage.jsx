@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useGroupExpenses } from '../hooks/useGroupExpenses'
+import { useGroupSettlements } from '../hooks/useGroupSettlements'
 import { formatExpenseDate } from '../utils/dateUtils'
 import {
   getInitials,
@@ -8,7 +9,13 @@ import {
 } from '../utils/memberUtils'
 import ExpenseManager from './ExpenseManager'
 import Notice from './Notice'
+import SettleUpPanel from './SettleUpPanel'
 import { ArrowLeftIcon, TrashIcon, UsersIcon } from './ui/Icons'
+
+const GROUP_VIEWS = Object.freeze({
+  EXPENSES: 'expenses',
+  SETTLE_UP: 'settle-up',
+})
 
 export default function GroupPage({ group, onBack, onDeleteGroup }) {
   const {
@@ -19,11 +26,20 @@ export default function GroupPage({ group, onBack, onDeleteGroup }) {
     isAdding,
     updatingId,
     deletingId,
+    dataVersion,
     addExpense,
     editExpense,
     removeExpense,
     retry,
   } = useGroupExpenses(group.id, group.members)
+  const {
+    summary: settlementSummary,
+    isLoading: isSettlementsLoading,
+    hasLoaded: hasLoadedSettlements,
+    loadError: settlementsLoadError,
+    retry: retrySettlements,
+  } = useGroupSettlements(group.id, dataVersion)
+  const [activeView, setActiveView] = useState(GROUP_VIEWS.EXPENSES)
   const [feedback, setFeedback] = useState(null)
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const [isDeletingGroup, setIsDeletingGroup] = useState(false)
@@ -119,6 +135,34 @@ export default function GroupPage({ group, onBack, onDeleteGroup }) {
         />
       ) : null}
 
+      <div className="group-tabs" aria-label="Group views">
+        <button
+          className={`group-tab${
+            activeView === GROUP_VIEWS.EXPENSES ? ' is-active' : ''
+          }`}
+          type="button"
+          aria-pressed={activeView === GROUP_VIEWS.EXPENSES}
+          onClick={() => setActiveView(GROUP_VIEWS.EXPENSES)}
+        >
+          Expenses
+        </button>
+        <button
+          className={`group-tab${
+            activeView === GROUP_VIEWS.SETTLE_UP ? ' is-active' : ''
+          }`}
+          type="button"
+          aria-pressed={activeView === GROUP_VIEWS.SETTLE_UP}
+          onClick={() => setActiveView(GROUP_VIEWS.SETTLE_UP)}
+        >
+          Settle Up
+          {hasLoadedSettlements && settlementSummary ? (
+            <span className="group-tab__count">
+              {settlementSummary.settlements.length}
+            </span>
+          ) : null}
+        </button>
+      </div>
+
       <div className="group-page__grid">
         <aside className="card-block group-members-panel">
           <div className="card-header">
@@ -159,21 +203,33 @@ export default function GroupPage({ group, onBack, onDeleteGroup }) {
         </aside>
 
         <div className="group-page__expenses">
-          <ExpenseManager
-            members={group.members}
-            expenses={expenses}
-            canAddExpense={group.members.length >= MIN_GROUP_SIZE}
-            isLoading={isLoading}
-            hasLoaded={hasLoaded}
-            loadError={loadError}
-            isAdding={isAdding}
-            updatingId={updatingId}
-            deletingId={deletingId}
-            onAddExpense={addExpense}
-            onUpdateExpense={editExpense}
-            onDeleteExpense={removeExpense}
-            onRetry={retry}
-          />
+          {activeView === GROUP_VIEWS.EXPENSES ? (
+            <ExpenseManager
+              members={group.members}
+              expenses={expenses}
+              canAddExpense={group.members.length >= MIN_GROUP_SIZE}
+              isLoading={isLoading}
+              hasLoaded={hasLoaded}
+              loadError={loadError}
+              isAdding={isAdding}
+              updatingId={updatingId}
+              deletingId={deletingId}
+              onAddExpense={addExpense}
+              onUpdateExpense={editExpense}
+              onDeleteExpense={removeExpense}
+              onRetry={retry}
+              onOpenSettleUp={() => setActiveView(GROUP_VIEWS.SETTLE_UP)}
+            />
+          ) : (
+            <SettleUpPanel
+              summary={settlementSummary}
+              isLoading={isSettlementsLoading}
+              hasLoaded={hasLoadedSettlements}
+              loadError={settlementsLoadError}
+              onRetry={retrySettlements}
+              onBackToExpenses={() => setActiveView(GROUP_VIEWS.EXPENSES)}
+            />
+          )}
         </div>
       </div>
     </main>

@@ -10,6 +10,7 @@ import {
   listGroupExpenses,
   updateGroupExpense,
 } from '../controllers/expense.controller.js'
+import { getGroupSettlements } from '../controllers/settlement.controller.js'
 import { authenticate } from '../middleware/auth.middleware.js'
 
 const router = Router()
@@ -20,6 +21,10 @@ router.use(authenticate)
 
 router.get('/', listGroups)
 router.post('/', createGroup)
+
+// Group-scoped settlement summary. It is read-only and derived from the
+// group's current members and expenses.
+router.get('/:id/settlements', getGroupSettlements)
 
 // Group-scoped expense collection.
 router.get('/:id/expenses', listGroupExpenses)

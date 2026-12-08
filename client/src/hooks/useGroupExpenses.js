@@ -30,6 +30,7 @@ export function useGroupExpenses(groupId, members = []) {
   const [isAdding, setIsAdding] = useState(false)
   const [updatingId, setUpdatingId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
+  const [dataVersion, setDataVersion] = useState(0)
   const latestRequestId = useRef(0)
 
   useEffect(() => {
@@ -111,6 +112,7 @@ export function useGroupExpenses(groupId, members = []) {
           ]),
         )
         setHasLoaded(true)
+        setDataVersion((currentVersion) => currentVersion + 1)
 
         return { ok: true, expense: createdExpense }
       } catch (createError) {
@@ -161,6 +163,7 @@ export function useGroupExpenses(groupId, members = []) {
             ),
           ),
         )
+        setDataVersion((currentVersion) => currentVersion + 1)
 
         return { ok: true, expense: updatedExpense }
       } catch (updateError) {
@@ -192,6 +195,7 @@ export function useGroupExpenses(groupId, members = []) {
         setExpenses((currentExpenses) =>
           currentExpenses.filter((expense) => expense.id !== expenseId),
         )
+        setDataVersion((currentVersion) => currentVersion + 1)
 
         return { ok: true }
       } catch (deleteError) {
@@ -225,6 +229,7 @@ export function useGroupExpenses(groupId, members = []) {
       if (requestId === latestRequestId.current) {
         setExpenses(sortNewestFirst(nextExpenses))
         setHasLoaded(true)
+        setDataVersion((currentVersion) => currentVersion + 1)
       }
 
       return { ok: true }
@@ -254,6 +259,7 @@ export function useGroupExpenses(groupId, members = []) {
     isAdding,
     updatingId,
     deletingId,
+    dataVersion,
     addExpense,
     editExpense,
     removeExpense,

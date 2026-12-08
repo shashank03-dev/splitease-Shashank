@@ -158,7 +158,7 @@ export default function SettlementPlan({ settlements }) {
           </span>
           <span>
             <span className="settlements__settled-title">
-              Everyone is settled up
+              All settled! Everyone is even.
             </span>
             <span className="settlements__settled-copy">
               No payments are needed right now.

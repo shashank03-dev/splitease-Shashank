@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  calculateGroupBalances,
-  calculateSettlements,
-} from '../utils/balanceUtils'
+import { calculateGroupBalances } from '../utils/balanceUtils'
 import { formatExpenseAmount } from '../utils/expenseUtils'
 import DataState from './DataState'
 import ExpenseForm from './ExpenseForm'
 import ExpenseList from './ExpenseList'
 import ExpenseSummary from './ExpenseSummary'
 import MemberBalances from './MemberBalances'
-import SettlementPlan from './SettlementPlan'
 
 export default function ExpenseManager({
   members,
@@ -25,13 +21,12 @@ export default function ExpenseManager({
   onUpdateExpense,
   onDeleteExpense,
   onRetry,
+  onOpenSettleUp,
 }) {
   const [feedback, setFeedback] = useState(null)
   const [editingExpense, setEditingExpense] = useState(null)
   const formAnchorRef = useRef(null)
   const summary = calculateGroupBalances(members, expenses)
-  const settlements = calculateSettlements(summary.balances)
-  const showSettlementPlan = summary.canSplit && summary.expenseCount > 0
   const showExpenseLog = members.length > 0 || expenses.length > 0
   const showInitialLoading = isLoading && !hasLoaded
   const isUnavailable = Boolean(loadError) && !hasLoaded
@@ -198,12 +193,24 @@ export default function ExpenseManager({
                 memberCount={summary.memberCount}
               />
 
-              {showSettlementPlan ? (
-                <>
-                  <div className="card-divider" />
-                  <SettlementPlan settlements={settlements} />
-                </>
-              ) : null}
+              <div className="settle-up-cta">
+                <div className="settle-up-cta__copy">
+                  <p className="settle-up-cta__title">
+                    Ready to close the loop?
+                  </p>
+                  <p className="settle-up-cta__note">
+                    The SplitEasy API turns these balances into a short list of
+                    payments.
+                  </p>
+                </div>
+                <button
+                  className="button button--ghost button--small"
+                  type="button"
+                  onClick={onOpenSettleUp}
+                >
+                  Open Settle Up
+                </button>
+              </div>
             </>
           ) : null}
 
