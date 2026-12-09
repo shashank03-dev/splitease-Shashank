@@ -17,8 +17,8 @@ export default function DataState({
   return (
     <div
       className={`data-state${isLoading ? '' : ' data-state--error'}`}
-      role="status"
-      aria-live="polite"
+      role={isLoading ? 'status' : 'alert'}
+      aria-live={isLoading ? 'polite' : 'assertive'}
     >
       {isLoading ? (
         <span className="data-state__spinner" aria-hidden="true" />

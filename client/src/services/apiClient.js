@@ -19,10 +19,14 @@ const REQUEST_TIMEOUT_MS = 12_000
 export const UNAUTHORIZED_EVENT = 'splitease:unauthorized'
 
 const viteEnvironment = import.meta.env ?? {}
+// VITE_API_URL is the documented deployment variable. VITE_API_BASE_URL is
+// still accepted so existing local .env files continue to work.
 const configuredBaseUrl =
-  typeof viteEnvironment.VITE_API_BASE_URL === 'string'
-    ? viteEnvironment.VITE_API_BASE_URL.trim()
-    : ''
+  (typeof viteEnvironment.VITE_API_URL === 'string' &&
+    viteEnvironment.VITE_API_URL.trim()) ||
+  (typeof viteEnvironment.VITE_API_BASE_URL === 'string' &&
+    viteEnvironment.VITE_API_BASE_URL.trim()) ||
+  ''
 const fallbackBaseUrl = viteEnvironment.PROD ? '' : DEFAULT_DEV_API_BASE_URL
 
 export const API_BASE_URL = (configuredBaseUrl || fallbackBaseUrl).replace(
@@ -67,7 +71,7 @@ export async function apiRequest(
 ) {
   if (!API_BASE_URL) {
     throw new ApiError(
-      'VITE_API_BASE_URL is not configured. Set it to the deployed API URL and rebuild the client.',
+      'VITE_API_URL is not configured. Set it to the deployed API URL including /api and rebuild the client.',
       { kind: 'config' },
     )
   }

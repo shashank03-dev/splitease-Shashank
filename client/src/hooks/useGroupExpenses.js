@@ -50,6 +50,7 @@ export function useGroupExpenses(groupId, members = []) {
 
         setExpenses(sortNewestFirst(nextExpenses))
         setHasLoaded(true)
+        setLoadError('')
       })
       .catch((loadFailure) => {
         if (
@@ -112,6 +113,7 @@ export function useGroupExpenses(groupId, members = []) {
           ]),
         )
         setHasLoaded(true)
+        setLoadError('')
         setDataVersion((currentVersion) => currentVersion + 1)
 
         return { ok: true, expense: createdExpense }
@@ -164,6 +166,7 @@ export function useGroupExpenses(groupId, members = []) {
           ),
         )
         setDataVersion((currentVersion) => currentVersion + 1)
+        setLoadError('')
 
         return { ok: true, expense: updatedExpense }
       } catch (updateError) {
@@ -196,6 +199,7 @@ export function useGroupExpenses(groupId, members = []) {
           currentExpenses.filter((expense) => expense.id !== expenseId),
         )
         setDataVersion((currentVersion) => currentVersion + 1)
+        setLoadError('')
 
         return { ok: true }
       } catch (deleteError) {

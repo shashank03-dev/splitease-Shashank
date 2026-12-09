@@ -4,9 +4,27 @@ A full-stack shared-expense manager for friends, flatmates, and travel groups. B
 
 - **Repository:** [github.com/shashank03-dev/splitease-Shashank](https://github.com/shashank03-dev/splitease-Shashank)
 
-SplitEasy lets a signed-in user create private groups of 2–6 people, log who paid for what, see each person's equal share and net balance, correct expenses, and follow a clear “who pays whom” settlement plan.
+SplitEasy lets a signed-in user create private groups of 2–6 people, log who paid for what, see each person's equal share and net balance, correct expenses, and follow a clear “who pays whom” settlement plan calculated by the API.
 
-Every group is owned by one account, and every group and expense route is protected by JWT authentication. Another user's data always returns `404`, so the API never reveals that it exists.
+Every group is owned by one account, and every group, expense, and settlement route is protected by JWT authentication. Another user's data always returns `404`, so the API never reveals that it exists.
+
+## Screenshots
+
+The screenshots below are placeholders for the final submission. Capture them from a local or deployed build and save them under `docs/screenshots/` with these names.
+
+| Screen | File | What to capture |
+| --- | --- | --- |
+| Sign in | `docs/screenshots/auth.png` | The split-screen authentication page at desktop width |
+| Groups dashboard | `docs/screenshots/groups.png` | Two or three group cards plus the “New group” action |
+| Expense ledger | `docs/screenshots/expenses.png` | A group with several expenses, totals, balances, and the Settle Up call-to-action |
+| Settle Up | `docs/screenshots/settle-up.png` | The API-backed payment plan with at least two payments |
+| Mobile | `docs/screenshots/mobile.png` | The group ledger at a 390 px viewport with no horizontal overflow |
+
+Suggested Markdown once the files exist:
+
+```md
+![SplitEasy groups dashboard](docs/screenshots/groups.png)
+```
 
 ## Current features
 
@@ -36,17 +54,26 @@ Every group is owned by one account, and every group and expense route is protec
 - List expenses newest first.
 - Edit the description, amount, and payer in place.
 - Delete an expense without reloading the page.
-- Calculate totals, balances, and settlements after every change.
+- Calculate totals, balances, and a live settlement preview after every change.
 - Preserve the open ledger and its data across a browser refresh.
 
-### Split calculations
+### Split calculations and Settle Up
 
 - Display total spent, equal share, and group size.
 - Show paid amount, share, and balance for every member.
 - Keep all arithmetic in integer paise to avoid floating-point drift.
 - Assign leftover paise deterministically when a total does not divide evenly.
-- Suggest a short list of payments that settles the group exactly.
+- Calculate the authoritative payment plan on the server with `GET /api/groups/:id/settlements`.
+- Show a short list of payments that settles the group exactly.
+- Refresh the API-backed plan automatically after an expense is added, edited, or deleted.
 - Include text markers and screen-reader sentences, so meaning never depends on colour or animation alone.
+
+### Engineering checks
+
+- Client unit tests for balance arithmetic, validation, formatting, and API mappers.
+- Server unit tests for the pure settlement service, including decimals, rounding, malformed input, and remainder paise.
+- A health endpoint that reports API and MongoDB status.
+- A reproducible Postman/Newman collection for authenticated endpoint checks.
 
 ## Technology
 
@@ -59,9 +86,9 @@ Every group is owned by one account, and every group and expense route is protec
 | Database | MongoDB via Mongoose 9 |
 | Authentication | bcryptjs, jsonwebtoken (HS256, seven-day access tokens) |
 | Client tests | Node's built-in test runner |
-| Server tests | Postman / Newman collection |
+| Server tests | Node's built-in test runner |
 | Linting | ESLint 10 with React Hooks and React Refresh rules |
-| Deployment | Vercel (Vite client + Express API as serverless functions), MongoDB Atlas |
+| Deployment | Render (Express API) and Vercel (Vite client), MongoDB Atlas |
 
 ## Architecture
 
@@ -75,9 +102,11 @@ Every group is owned by one account, and every group and expense route is protec
 │   ├── Header                                                 │
 │   ├── GroupsPage ── useGroups ── groupsApi                    │
 │   └── GroupPage ── useGroupExpenses ── groupExpensesApi       │
-│          ├── ExpenseManager                                  │
-│          ├── balanceUtils (totals, balances, settlements)    │
-│          └── ExpenseForm / ExpenseList / SettlementPlan      │
+│          ├── Expenses tab                                    │
+│          │     ├── ExpenseManager                            │
+│          │     └── balanceUtils (local live preview)         │
+│          └── Settle Up tab                                   │
+│                └── useGroupSettlements ── settlementsApi     │
 │                                                              │
 │ All HTTP requests go through services/apiClient.js           │
 │ (Bearer token, timeout, JSON parsing, typed ApiError, 401)   │
@@ -95,6 +124,9 @@ Every group is owned by one account, and every group and expense route is protec
 │ Controllers                                                  │
 │   validate input → enforce ownership → shape responses       │
 │                                                              │
+│ settlement.service.js                                        │
+│   pure equal-split arithmetic in integer paise               │
+│                                                              │
 │ Mongoose models: User, Group, Expense                        │
 └──────────────────────────────┬───────────────────────────────┘
                                │
@@ -102,9 +134,19 @@ Every group is owned by one account, and every group and expense route is protec
                            MongoDB
 ```
 
+### Two calculation layers
+
+The **Expenses** tab calculates totals and balances locally so the ledger updates instantly while a user types. That preview is convenient, not authoritative.
+
+The **Settle Up** tab calls `GET /api/groups/:id/settlements`. The server reads the group's current members and expenses, runs the pure settlement service, and returns the balances and payment plan. The client displays exactly what the API returned. After a successful add, edit, or delete, the expense hook increments a version counter and the settlement hook refetches, so the two tabs cannot drift apart.
+
+Both layers use the same integer-paise rules and deterministic remainder allocation, which is why the numbers agree.
+
 ### API hardening
 
-The production API trusts exactly one proxy hop in front of it (Vercel's edge) so rate limiting sees the real client address. Every API response is sent with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. Authentication routes are limited to 30 requests per 15 minutes per client and return `429` with standard `RateLimit` headers once the budget is exhausted. The limiter is in-memory per serverless instance, so it raises the cost of casual brute force without acting as a globally consistent quota.
+The production API trusts exactly one proxy hop in front of it (Render's proxy) so rate limiting sees the real client address. Every API response is sent with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. Authentication routes are limited to 30 requests per 15 minutes per client and return `429` with standard `RateLimit` headers once the budget is exhausted. The limiter is in-memory per instance, so it raises the cost of casual brute force without acting as a globally consistent quota.
+
+CORS allows requests without an `Origin` header, such as curl and server-to-server calls. Browser origins must match the comma-separated `CLIENT_URL` allowlist; an unlisted origin receives `403`.
 
 ### Why the service layer exists
 
@@ -115,7 +157,7 @@ Components never call `fetch` directly. `client/src/services/apiClient.js` provi
 - converts non-2xx responses, network failures, and malformed JSON into a typed `ApiError`;
 - emits `splitease:unauthorized` and clears the token when an authenticated request returns `401`.
 
-Task-specific services (`authApi`, `groupsApi`, `groupExpensesApi`) sit on top of it and return normalized UI data. `client/src/utils/apiMappers.js` converts MongoDB's `_id` fields into `id` fields at the network boundary, so components and balance utilities never depend on database document shapes.
+Task-specific services (`authApi`, `groupsApi`, `groupExpensesApi`, `settlementsApi`) sit on top of it and return normalized UI data. `client/src/utils/apiMappers.js` converts MongoDB's `_id` fields into `id` fields at the network boundary, so components and balance utilities never depend on database document shapes.
 
 ### Why the UI has no router
 
@@ -185,6 +227,7 @@ Base URL: `/api`
 | `GET` | `/groups` | List only the authenticated user's groups | Bearer | `200` |
 | `POST` | `/groups` | Create a group owned by the authenticated user | Bearer | `201` |
 | `DELETE` | `/groups/:id` | Delete an owned group and its expenses | Bearer | `200` |
+| `GET` | `/groups/:id/settlements` | Calculate the owned group's balances and payment plan | Bearer | `200` |
 | `GET` | `/groups/:id/expenses` | List one owned group's expenses, newest first | Bearer | `200` |
 | `POST` | `/groups/:id/expenses` | Add an expense to an owned group | Bearer | `201` |
 | `PUT` | `/groups/:id/expenses/:expenseId` | Replace an expense's editable fields | Bearer | `200` |
@@ -230,6 +273,54 @@ Base URL: `/api`
 
 `paidBy` is matched case-insensitively against the group's member names and stored with the group's canonical spelling. A client-supplied `owner` on a group is ignored; the owner always comes from the JWT. `date` is optional on expense writes.
 
+### Settlement response
+
+`GET /api/groups/:id/settlements` returns the group identity, totals, per-member balances, and the payment plan. Every rupee value also has an exact paise field.
+
+```json
+{
+  "success": true,
+  "data": {
+    "group": {
+      "_id": "...",
+      "name": "Goa Trip",
+      "members": ["Aman", "Riya", "Karan"]
+    },
+    "totalPaise": 120000,
+    "totalExpenses": 1200,
+    "sharePerPersonPaise": 40000,
+    "sharePerPerson": 400,
+    "maxSharePerPersonPaise": 40000,
+    "maxSharePerPerson": 400,
+    "remainderPaise": 0,
+    "hasUnevenShares": false,
+    "memberCount": 3,
+    "expenseCount": 3,
+    "ignoredExpenseCount": 0,
+    "balances": [
+      {
+        "name": "Aman",
+        "paid": 900,
+        "paidPaise": 90000,
+        "share": 400,
+        "sharePaise": 40000,
+        "balance": 500,
+        "balancePaise": 50000,
+        "status": "owed"
+      }
+    ],
+    "settlements": [
+      {
+        "from": "Karan",
+        "to": "Aman",
+        "amount": 400,
+        "amountPaise": 40000
+      }
+    ]
+  }
+}
+```
+
 ### Response shapes
 
 ```json
@@ -259,6 +350,8 @@ Common status codes:
 - `404` — missing, malformed, or foreign-owned group or expense.
 - `409` — duplicate registration email.
 - `403` — browser origin rejected by CORS.
+- `429` — authentication rate limit exceeded.
+- `503` — API is running but MongoDB is not connected.
 - `500` — unexpected server error; internals are hidden from the response.
 
 Delete-group response data:
@@ -288,6 +381,19 @@ member balance    = amount paid by member - equal share
 
 Money is converted to integer paise before arithmetic. If a total does not divide evenly, every member receives the base share and the first `remainder` members receive one extra paise. This keeps the balances summing to zero exactly.
 
+### Settlement algorithm
+
+The pure service in `server/src/services/settlement.service.js`:
+
+1. Normalizes member names and contributions.
+2. Converts every valid expense to paise and ignores malformed or unknown-payer rows.
+3. Allocates the total evenly, distributing any remainder paise deterministically.
+4. Splits members into debtors and creditors.
+5. Repeatedly matches the largest debtor with the largest creditor, emitting one payment per match.
+6. Stops when every balance is zero. Each payment clears at least one side, so a group needs at most `debtors + creditors - 1` payments.
+
+The client's `balanceUtils` uses the same rules for its live preview. The Settle Up tab always displays the server response, so the API remains the source of truth.
+
 ### Example
 
 Aman pays ₹900, Riya pays ₹300, and Karan pays ₹0. The group total is ₹1,200 and the equal share for three people is ₹400.
@@ -303,7 +409,7 @@ Suggested settlement:
 - Karan pays Aman ₹400.00
 - Riya pays Aman ₹100.00
 
-This example is covered by the balance unit tests.
+This example is covered by both the client balance tests and the server settlement tests.
 
 ## Project structure
 
@@ -329,10 +435,12 @@ splitease-Shashank/
 │   │   │   ├── Header.jsx
 │   │   │   ├── MemberBalances.jsx
 │   │   │   ├── Notice.jsx
-│   │   │   └── SettlementPlan.jsx
+│   │   │   ├── SettlementPlan.jsx
+│   │   │   └── SettleUpPanel.jsx
 │   │   ├── hooks/
 │   │   │   ├── useAuth.js
 │   │   │   ├── useGroupExpenses.js
+│   │   │   ├── useGroupSettlements.js
 │   │   │   └── useGroups.js
 │   │   ├── services/
 │   │   │   ├── apiClient.js
@@ -340,7 +448,8 @@ splitease-Shashank/
 │   │   │   ├── authApi.js
 │   │   │   ├── authToken.js
 │   │   │   ├── groupExpensesApi.js
-│   │   │   └── groupsApi.js
+│   │   │   ├── groupsApi.js
+│   │   │   └── settlementsApi.js
 │   │   ├── styles/
 │   │   │   ├── base.css
 │   │   │   ├── components.css
@@ -378,7 +487,8 @@ splitease-Shashank/
 │   │   ├── controllers/
 │   │   │   ├── auth.controller.js
 │   │   │   ├── expense.controller.js
-│   │   │   └── group.controller.js
+│   │   │   ├── group.controller.js
+│   │   │   └── settlement.controller.js
 │   │   ├── middleware/
 │   │   │   ├── auth.middleware.js
 │   │   │   ├── ensureDatabase.js
@@ -393,7 +503,8 @@ splitease-Shashank/
 │   │   │   ├── group.routes.js
 │   │   │   └── health.routes.js
 │   │   ├── services/
-│   │   │   └── group.service.js
+│   │   │   ├── group.service.js
+│   │   │   └── settlement.service.js
 │   │   ├── utils/
 │   │   │   ├── apiError.js
 │   │   │   ├── jwt.js
@@ -404,6 +515,8 @@ splitease-Shashank/
 │   │   ├── SplitEasy-Local.postman_environment.json
 │   │   ├── SplitEasy-Week3-4.postman_collection.json
 │   │   └── README.md
+│   ├── tests/
+│   │   └── settlement.test.js
 │   ├── .env.example
 │   ├── package.json
 │   └── package-lock.json
@@ -420,7 +533,7 @@ Server responsibilities:
 - `routes/` maps URLs and methods to controllers.
 - `controllers/` validates request input, enforces ownership, and builds responses.
 - `models/` defines schemas, indexes, password hashing, and safe serialization.
-- `services/` holds shared ownership rules.
+- `services/` holds shared ownership rules and the pure settlement algorithm.
 - `middleware/` handles JWT authentication, request-time database readiness, 404s, and errors.
 - `utils/` contains the API error type, JWT signing, and ObjectId validation.
 
@@ -443,7 +556,7 @@ npm install
 cp .env.example .env
 ```
 
-Open `server/.env` and set a real `MONGO_URI` and a unique `JWT_SECRET`. Keep `PORT` and the client's `VITE_API_BASE_URL` on the same port.
+Open `server/.env` and set a real `MONGO_URI` and a unique `JWT_SECRET`. Keep `PORT` and the client's `VITE_API_URL` on the same port.
 
 Generate a secret with:
 
@@ -457,7 +570,8 @@ openssl rand -hex 48
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `VITE_API_BASE_URL` | Production: yes. Development has a `http://localhost:5000/api` fallback. | Full API base URL including `/api`, no trailing slash |
+| `VITE_API_URL` | Production: yes. Development has a `http://localhost:5000/api` fallback. | Full API base URL including `/api`, no trailing slash |
+| `VITE_API_BASE_URL` | No | Legacy alias still read when `VITE_API_URL` is absent |
 
 Only variables prefixed with `VITE_` are exposed to the browser.
 
@@ -467,32 +581,33 @@ Only variables prefixed with `VITE_` are exposed to the browser.
 | --- | --- | --- |
 | `MONGO_URI` | Yes | MongoDB connection string including a database name |
 | `JWT_SECRET` | Yes | Signing secret, at least 32 characters; never commit it |
-| `PORT` | No | API port, default `5000` |
+| `PORT` | No | API port, default `5000`; Render supplies this automatically |
 | `NODE_ENV` | No | `development`, `production`, or `test` |
-| `CLIENT_ORIGIN` | No | Comma-separated allowed browser origins, default `http://localhost:5173` |
+| `CLIENT_URL` | Production: yes | Comma-separated allowed browser origins, default `http://localhost:5173` |
+| `CLIENT_ORIGIN` | No | Legacy alias still read when `CLIENT_URL` is absent |
 
 Example:
 
 ```dotenv
 # client/.env.local
-VITE_API_BASE_URL=http://localhost:5001/api
+VITE_API_URL=http://localhost:5001/api
 ```
 
 ```dotenv
 # server/.env
 PORT=5001
-CLIENT_ORIGIN=http://localhost:5173
+CLIENT_URL=http://localhost:5173
 MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/splitease
 JWT_SECRET=<your-generated-secret-at-least-32-characters>
 ```
 
-Never commit `server/.env` or `client/.env.local`. Only `.env.example` files are tracked. The API refuses to start if the JWT secret is missing, short, or still the example placeholder.
+Never commit `server/.env` or `client/.env.local`. Only `.env.example` files are tracked. The API refuses to start if the JWT secret is missing, short, or still the example placeholder. In production it also refuses to start without `CLIENT_URL` (or the legacy `CLIENT_ORIGIN`), so CORS cannot silently fall back to localhost.
 
 ### MongoDB Atlas setup
 
 1. Create a free cluster.
 2. Create a database user under **Database Access**.
-3. Add your current IP under **Network Access**.
+3. Add your current IP under **Network Access**. For Render, allow the platform's outbound addresses or `0.0.0.0/0` while developing.
 4. Copy the driver connection string and add a database name.
 5. URL-encode special characters in the password, for example `@` becomes `%40`.
 6. Put the connection string in `server/.env` as `MONGO_URI`.
@@ -524,7 +639,7 @@ Open the URL printed by Vite, normally `http://localhost:5173`.
 AirPlay Receiver often uses port 5000. If the server fails with `EADDRINUSE`:
 
 1. Set `PORT=5001` in `server/.env`.
-2. Set `VITE_API_BASE_URL=http://localhost:5001/api` in `client/.env.local`.
+2. Set `VITE_API_URL=http://localhost:5001/api` in `client/.env.local`.
 3. Restart both processes.
 
 ### Available commands
@@ -539,6 +654,8 @@ AirPlay Receiver often uses port 5000. If the server fails with `EADDRINUSE`:
 | `client/` | `npm run check` | Lint, test, and build |
 | `server/` | `npm run dev` | Start the API with `node --watch` |
 | `server/` | `npm start` | Start the API without file watching |
+| `server/` | `npm test` | Run all server unit tests |
+| `server/` | `npm run test:settlements` | Run only the settlement service tests |
 
 ## Testing
 
@@ -549,25 +666,48 @@ cd client
 npm test
 ```
 
-The tests cover:
+The 45 tests cover:
 
 - balance and settlement arithmetic, including remainder paise;
 - expense validation and formatting;
 - group/member validation;
 - account and login validation;
-- API-to-UI mappers.
+- API-to-UI mappers, including the settlement response.
+
+### Server unit tests
+
+```bash
+cd server
+npm test
+```
+
+The 12 settlement tests cover:
+
+- the three-person assignment example;
+- a four-person group settled in three payments;
+- equal contributions producing no payments;
+- a group with no expenses;
+- exact decimal handling in paise;
+- rounding rupee amounts to the nearest paise;
+- ignoring amounts smaller than one paise;
+- allocating an indivisible paise remainder and still settling exactly;
+- matching the largest debtor with the largest creditor;
+- malformed and empty inputs without throwing;
+- object members and case-insensitive payer matching;
+- zero balances after applying every generated payment.
 
 ### Client quality checks
 
 ```bash
 cd client
-npm run lint
-npm run build
+npm run check
 ```
+
+This runs lint, all unit tests, and a production build.
 
 ### API and security checks
 
-The [Postman collection](server/postman/README.md) covers 33 requests across registration, login, group validation, two-user ownership isolation, group-scoped expense CRUD, malformed ids, missing/invalid tokens, and cascading deletion.
+The [Postman collection](server/postman/README.md) covers 39 requests across registration, login, group validation, two-user ownership isolation, group-scoped expense CRUD, malformed ids, missing/invalid tokens, and cascading deletion.
 
 ```bash
 cd server
@@ -577,55 +717,104 @@ npx newman run postman/SplitEasy-Week3-4.postman_collection.json \
 
 The collection registers fresh timestamped users each run and deletes their groups. It leaves the test user accounts in the database because there is no delete-user endpoint.
 
+### Health check
+
+```bash
+curl -i http://localhost:5000/api/health
+```
+
+A healthy API returns `200` with `status: "ok"` and `database: "connected"`. If MongoDB is unavailable, the same endpoint returns `503` with `status: "degraded"` so a platform health check can restart or remove the instance.
+
 ### Manual browser checklist
 
 1. Register Account A and create a group.
 2. Add expenses paid by different members.
 3. Confirm the total, equal share, member balances, and settlement plan.
-4. Edit an expense and confirm the calculations update.
-5. Delete an expense and refresh the page; the open group and remaining data should persist.
-6. Log out, register Account B, and confirm B sees an empty dashboard and cannot see A's group.
-7. Log back in as A and confirm A cannot see B's group.
-8. Replace `splitease.auth.token` in DevTools with an invalid value and refresh; the app should return to login and clear the token.
-9. Check mobile and desktop widths for horizontal overflow, readable form controls, and working dialogs.
+4. Switch to **Settle Up** and confirm the payment plan matches the ledger.
+5. Edit an expense and confirm both the ledger and the Settle Up plan update.
+6. Delete an expense and refresh the page; the open group and remaining data should persist.
+7. Log out, register Account B, and confirm B sees an empty dashboard and cannot see A's group.
+8. Log back in as A and confirm A cannot see B's group.
+9. Replace `splitease.auth.token` in DevTools with an invalid value and refresh; the app should return to login and clear the token.
+10. Check mobile and desktop widths for horizontal overflow, readable form controls, and working dialogs.
 
 ## Deployment
 
-Both applications are deployed on Vercel from the `main` branch of this repository.
+The production layout is:
 
-| Application | Production URL | Vercel project | Root directory |
+| Application | Platform | Root directory | Health / entry point |
 | --- | --- | --- | --- |
-| Client | [splitease-shashank.vercel.app](https://splitease-shashank.vercel.app) | `splitease-shashank` | `client` |
-| API | [splitease-api-hazel.vercel.app/api](https://splitease-api-hazel.vercel.app/api) | `splitease-api` | `server` |
+| Client | Vercel | `client` | `npm run build` → `dist` |
+| API | Render | `server` | `GET /api/health` |
 
-Production health check: [splitease-api-hazel.vercel.app/api/health](https://splitease-api-hazel.vercel.app/api/health).
+### Live URLs
+
+> Replace the placeholders after the first successful deployment. Do not claim a URL works until it has been opened and tested.
+
+| Application | URL |
+| --- | --- |
+| Client | `https://<your-vercel-project>.vercel.app` |
+| API | `https://<your-render-service>.onrender.com/api` |
+| Health check | `https://<your-render-service>.onrender.com/api/health` |
+
+### API on Render
+
+Create a **Web Service** from this repository:
+
+- **Root directory:** `server`
+- **Runtime:** Node
+- **Build command:** `npm install`
+- **Start command:** `npm start`
+- **Health check path:** `/api/health`
+- **Instance type:** Free is enough for a demo.
+
+Environment variables:
+
+```dotenv
+NODE_ENV=production
+MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/splitease
+JWT_SECRET=<your-generated-secret-at-least-32-characters>
+CLIENT_URL=https://<your-vercel-project>.vercel.app
+```
+
+Render supplies `PORT` automatically; do not hard-code it. The server reads `process.env.PORT` and binds to all interfaces, so it works behind Render's proxy. The production process trusts exactly one proxy hop for correct client IPs in rate limiting.
+
+**Free-plan sleep:** Render's free web services spin down after a period without traffic. The first request after a sleep can take 30–60 seconds while the instance starts and MongoDB reconnects. The client's 12-second request timeout will show a retryable error during that cold start. Open the health URL first, wait for `200`, then use the app. For a demo or submission window, either open the app a minute early or upgrade to a paid instance.
 
 ### Client on Vercel
 
-- Framework preset: Vite.
-- Build command: `npm run build`.
-- Output directory: `dist`.
-- Production and preview environment variable: `VITE_API_BASE_URL=https://splitease-api-hazel.vercel.app/api`.
-- `client/vercel.json` adds a Content-Security-Policy, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy` to HTML responses, plus one-year immutable caching for hashed assets under `/assets`.
+- **Framework preset:** Vite
+- **Root directory:** `client`
+- **Build command:** `npm run build`
+- **Output directory:** `dist`
+- **Environment variable:** `VITE_API_URL=https://<your-render-service>.onrender.com/api`
 
-Vite embeds environment variables at build time, so redeploy after changing `VITE_API_BASE_URL`.
+Vite embeds environment variables at build time, so redeploy after changing `VITE_API_URL`.
 
-### API on Vercel
+`client/vercel.json` adds a Content-Security-Policy, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy` to responses, plus one-year immutable caching for hashed assets under `/assets`. Update the `connect-src` value in that CSP when the API origin changes, otherwise the browser will block API requests even though CORS is configured correctly.
 
-- Framework preset: Express.
-- Root directory: `server`.
-- Node.js: 26.x.
-- Production environment variables: `MONGO_URI`, `JWT_SECRET`, and `CLIENT_ORIGIN`.
+### Deployment verification
 
-`CLIENT_ORIGIN` is a comma-separated allowlist. Production contains the client's stable origins:
+Run these checks against the live URLs before calling the release complete:
 
-```dotenv
-CLIENT_ORIGIN=https://splitease-shashank.vercel.app,https://splitease-shashank-git-main-shashank03-devs-projects.vercel.app
+```bash
+# 1. API health and database connection
+curl -i https://<your-render-service>.onrender.com/api/health
+
+# 2. CORS preflight from the deployed client origin
+curl -i -X OPTIONS https://<your-render-service>.onrender.com/api/auth/login \
+  -H "Origin: https://<your-vercel-project>.vercel.app" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: content-type"
+
+# 3. Unauthenticated request is rejected
+curl -i https://<your-render-service>.onrender.com/api/groups
+
+# 4. The client loads and can register, log in, create a group, add an expense,
+#    and open the Settle Up tab in a real browser.
 ```
 
-The API connects to MongoDB lazily through `ensureDatabase`, so a cold serverless start opens one pooled connection and reuses it for later requests. The health endpoint reports whether the database is connected.
-
-CORS allows requests without an `Origin` header, such as curl and server-to-server calls. Browser origins must match `CLIENT_ORIGIN`; an unlisted origin receives `403`.
+The deployment is verified only when the health check is `200`, the preflight includes the client origin, the unauthenticated request is `401`, and the browser flow completes end to end.
 
 ## Security and privacy
 
@@ -641,18 +830,20 @@ CORS allows requests without an `Origin` header, such as curl and server-to-serv
 - `/api/auth` is limited to 30 requests per 15 minutes per client and returns `429` with `RateLimit` headers after that.
 - API responses are non-cacheable and carry `nosniff`, `DENY`, and `no-referrer` headers; the client deployment enforces a Content-Security-Policy.
 - In production the API trusts one reverse-proxy hop so it can see the client address without trusting arbitrary forwarded headers.
+- CORS is a restricted allowlist in production and refuses to start without `CLIENT_URL`.
 
 ## Known limitations
 
 - Splits are always equal across current members. There are no custom shares, recurring expenses, settlement history, or “mark as paid” actions.
+- The settlement plan is a suggestion. It is not persisted and does not record that a payment happened.
 - Member names are fixed at group creation. There is no edit-member endpoint; changing the lineup requires a new group.
 - Group deletion is an application-level cascade, not a transaction. A concurrent expense create could leave an orphaned expense.
-- There are no refresh tokens, token revocation, password reset, or email verification. A stolen JWT remains valid until its seven-day expiry, and the auth rate limiter is in-memory per serverless instance rather than a globally consistent quota.
+- There are no refresh tokens, token revocation, password reset, or email verification. A stolen JWT remains valid until its seven-day expiry, and the auth rate limiter is in-memory per instance rather than a globally consistent quota.
 - The JWT is stored in `localStorage`, which is convenient for refresh restoration but accessible to JavaScript if the app has an XSS vulnerability.
 - No optimistic concurrency control: a refresh or later write can overwrite a concurrent edit.
 - There is no offline queue; failed writes are rejected and shown to the user.
 - The client has no URL router. Navigation, refresh restoration, and the selected group rely on React state and `sessionStorage`.
-- The API has no automated test suite checked into the repository; the Postman collection is the reproducible endpoint test, while unit tests cover client utilities.
+- Server tests cover the pure settlement service, not every Express route. The Postman collection remains the reproducible endpoint test.
 - The existing database may contain legacy `people` data or old indexes from earlier weeks. They are not read by the current API.
 
 ## Acknowledgement
