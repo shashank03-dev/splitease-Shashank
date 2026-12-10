@@ -10,21 +10,17 @@ Every group is owned by one account, and every group, expense, and settlement ro
 
 ## Screenshots
 
-The screenshots below are placeholders for the final submission. Capture them from a local or deployed build and save them under `docs/screenshots/` with these names.
+Captured from the deployed build on 11 December 2026 with demo data.
 
-| Screen | File | What to capture |
-| --- | --- | --- |
-| Sign in | `docs/screenshots/auth.png` | The split-screen authentication page at desktop width |
-| Groups dashboard | `docs/screenshots/groups.png` | Two or three group cards plus the “New group” action |
-| Expense ledger | `docs/screenshots/expenses.png` | A group with several expenses, totals, balances, and the Settle Up call-to-action |
-| Settle Up | `docs/screenshots/settle-up.png` | The API-backed payment plan with at least two payments |
-| Mobile | `docs/screenshots/mobile.png` | The group ledger at a 390 px viewport with no horizontal overflow |
+| Sign in | Groups dashboard |
+| --- | --- |
+| ![SplitEasy sign in](docs/screenshots/auth.png) | ![SplitEasy groups dashboard](docs/screenshots/groups.png) |
 
-Suggested Markdown once the files exist:
+| Expense ledger | Settle Up |
+| --- | --- |
+| ![SplitEasy expense ledger](docs/screenshots/expenses.png) | ![SplitEasy Settle Up plan](docs/screenshots/settle-up.png) |
 
-```md
-![SplitEasy groups dashboard](docs/screenshots/groups.png)
-```
+![SplitEasy expense ledger on a phone-width viewport](docs/screenshots/mobile.png)
 
 ## Current features
 
@@ -520,8 +516,14 @@ splitease-Shashank/
 │   ├── .env.example
 │   ├── package.json
 │   └── package-lock.json
+├── docs/
+│   ├── DEPLOYMENT.md
+│   ├── DEMO.md
+│   └── screenshots/
+│       └── README.md
 ├── .editorconfig
 ├── .gitignore
+├── render.yaml
 └── README.md
 ```
 
@@ -707,7 +709,7 @@ This runs lint, all unit tests, and a production build.
 
 ### API and security checks
 
-The [Postman collection](server/postman/README.md) covers 39 requests across registration, login, group validation, two-user ownership isolation, group-scoped expense CRUD, malformed ids, missing/invalid tokens, and cascading deletion.
+The [Postman collection](server/postman/README.md) covers 33 requests across registration, login, group validation, two-user ownership isolation, group-scoped expense CRUD, malformed ids, missing/invalid tokens, and cascading deletion.
 
 ```bash
 cd server
@@ -747,26 +749,30 @@ The production layout is:
 | Client | Vercel | `client` | `npm run build` → `dist` |
 | API | Render | `server` | `GET /api/health` |
 
+The repository includes a Render Blueprint at [`render.yaml`](render.yaml) and a full step-by-step runbook in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). The runbook covers Atlas setup, Render environment variables, Vercel build settings, CSP, verification commands, redeploys, rollback, and troubleshooting.
+
+A presenter walkthrough with exact demo data and expected numbers is in [`docs/DEMO.md`](docs/DEMO.md).
+
 ### Live URLs
 
-> Replace the placeholders after the first successful deployment. Do not claim a URL works until it has been opened and tested.
+Deployed and verified on 11 December 2026.
 
 | Application | URL |
 | --- | --- |
-| Client | `https://<your-vercel-project>.vercel.app` |
-| API | `https://<your-render-service>.onrender.com/api` |
-| Health check | `https://<your-render-service>.onrender.com/api/health` |
+| Client | <https://splitease-shashank.vercel.app> |
+| API | <https://splitease-api-jp8i.onrender.com/api> |
+| Health check | <https://splitease-api-jp8i.onrender.com/api/health> |
 
 ### API on Render
 
-Create a **Web Service** from this repository:
+The Blueprint creates one free web service named `splitease-api` with:
 
 - **Root directory:** `server`
-- **Runtime:** Node
+- **Runtime:** Node 22.12.0
 - **Build command:** `npm install`
 - **Start command:** `npm start`
 - **Health check path:** `/api/health`
-- **Instance type:** Free is enough for a demo.
+- **Auto-deploy:** on
 
 Environment variables:
 
@@ -774,10 +780,16 @@ Environment variables:
 NODE_ENV=production
 MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/splitease
 JWT_SECRET=<your-generated-secret-at-least-32-characters>
-CLIENT_URL=https://<your-vercel-project>.vercel.app
+CLIENT_URL=https://splitease-shashank.vercel.app
 ```
 
 Render supplies `PORT` automatically; do not hard-code it. The server reads `process.env.PORT` and binds to all interfaces, so it works behind Render's proxy. The production process trusts exactly one proxy hop for correct client IPs in rate limiting.
+
+Validate the Blueprint locally with:
+
+```bash
+render blueprints validate render.yaml
+```
 
 **Free-plan sleep:** Render's free web services spin down after a period without traffic. The first request after a sleep can take 30–60 seconds while the instance starts and MongoDB reconnects. The client's 12-second request timeout will show a retryable error during that cold start. Open the health URL first, wait for `200`, then use the app. For a demo or submission window, either open the app a minute early or upgrade to a paid instance.
 
@@ -787,11 +799,11 @@ Render supplies `PORT` automatically; do not hard-code it. The server reads `pro
 - **Root directory:** `client`
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
-- **Environment variable:** `VITE_API_URL=https://<your-render-service>.onrender.com/api`
+- **Environment variable:** `VITE_API_URL=https://splitease-api-jp8i.onrender.com/api`
 
 Vite embeds environment variables at build time, so redeploy after changing `VITE_API_URL`.
 
-`client/vercel.json` adds a Content-Security-Policy, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy` to responses, plus one-year immutable caching for hashed assets under `/assets`. Update the `connect-src` value in that CSP when the API origin changes, otherwise the browser will block API requests even though CORS is configured correctly.
+`client/vercel.json` adds a Content-Security-Policy, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy` to responses, plus one-year immutable caching for hashed assets under `/assets`. Its `connect-src` is pinned to the deployed API host, `https://splitease-api-jp8i.onrender.com`. If the API origin changes and the CSP is not updated, the browser will block requests even though CORS is configured correctly.
 
 ### Deployment verification
 
@@ -799,22 +811,24 @@ Run these checks against the live URLs before calling the release complete:
 
 ```bash
 # 1. API health and database connection
-curl -i https://<your-render-service>.onrender.com/api/health
+curl -i https://splitease-api-jp8i.onrender.com/api/health
 
 # 2. CORS preflight from the deployed client origin
-curl -i -X OPTIONS https://<your-render-service>.onrender.com/api/auth/login \
-  -H "Origin: https://<your-vercel-project>.vercel.app" \
+curl -i -X OPTIONS https://splitease-api-jp8i.onrender.com/api/auth/login \
+  -H "Origin: https://splitease-shashank.vercel.app" \
   -H "Access-Control-Request-Method: POST" \
   -H "Access-Control-Request-Headers: content-type"
 
 # 3. Unauthenticated request is rejected
-curl -i https://<your-render-service>.onrender.com/api/groups
+curl -i https://splitease-api-jp8i.onrender.com/api/groups
 
 # 4. The client loads and can register, log in, create a group, add an expense,
 #    and open the Settle Up tab in a real browser.
 ```
 
 The deployment is verified only when the health check is `200`, the preflight includes the client origin, the unauthenticated request is `401`, and the browser flow completes end to end.
+
+The 11 December 2026 release passed all four checks: health `200` with MongoDB connected, allowed preflight `204` with the Vercel origin echoed, disallowed origin `403`, unauthenticated groups `401`, and a real Chrome run that registered an account, created a group with three members, added two expenses, and read the two-payment plan from `GET /api/groups/:id/settlements` at desktop and 390 px widths with no console errors or horizontal overflow.
 
 ## Security and privacy
 

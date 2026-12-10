@@ -1,0 +1,30 @@
+# Render Blueprint for the SplitEasy API.
+#
+# Deploy from the repository root with:
+#   Render Dashboard → New → Blueprint → select this repository
+#
+# The values marked `sync: false` are secrets or deployment-specific and are
+# entered in the Render dashboard; they are never committed to Git.
+services:
+  - type: web
+    name: splitease-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      # Set this to the exact Vercel production origin, for example
+      # https://splitease-shashank.vercel.app. No trailing slash.
+      - key: CLIENT_URL
+        sync: false
